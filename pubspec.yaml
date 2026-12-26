@@ -39,6 +39,7 @@ dependencies:
   image: ^4.14.0
   flutter_midi_pro: ^4.0.17
   sound_generator: ^0.0.14
+  http: ^1.2.0
 
 dev_dependencies:
   flutter_test:

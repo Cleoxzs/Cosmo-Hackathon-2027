@@ -1,14 +1,16 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import '../models/artifact_instrument.dart';
 import '../models/artifact_item.dart';
 import '../models/artifact_note.dart';
 import '../services/audio_engine_service.dart';
+import '../services/history_lookup_service.dart';
 import '../services/sonification_service.dart';
 import '../widgets/artifact_editorial_body.dart';
 import '../widgets/glass_panel.dart';
 
-/// Halaman detail editorial untuk membaca cerita artefak dari Arsip
-/// sambil mendengarkan musik pentatoniknya.
+/// Detail editorial page for reading an archived artifact's English history
+/// while listening to its real SoundFont instrument.
 class ArtifactDetailScreen extends StatefulWidget {
   const ArtifactDetailScreen({
     super.key,
@@ -25,10 +27,17 @@ class ArtifactDetailScreen extends StatefulWidget {
 
 class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
   final SonificationService _sonification = SonificationService();
+  final HistoryLookupService _historyService = HistoryLookupService();
+
+  static const Color _inkColor = Color(0xFF1E1813);
 
   late List<ArtifactNote> _notes;
   late PentatonicScale _scale;
+  late ArtifactInstrument _instrument;
   PlaybackTempo _tempo = PlaybackTempo.medium;
+
+  HistoricalRecord? _history;
+  bool _isLoadingHistory = false;
   bool _isPlaying = false;
   int _activeStep = 0;
   Timer? _timer;
@@ -38,6 +47,8 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
     super.initState();
     _notes = List<ArtifactNote>.from(widget.item.notes);
     _scale = widget.item.scale;
+    _instrument = widget.item.instrument;
+    _history = widget.item.history ?? HistoricalRecord.notKnown();
     _startPlayback();
   }
 
@@ -47,12 +58,26 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
     super.dispose();
   }
 
+  Future<void> _searchHistory(String query) async {
+    setState(() => _isLoadingHistory = true);
+    final result = await _historyService.lookupHistory(query);
+    if (!mounted) return;
+    setState(() {
+      _history = result;
+      _isLoadingHistory = false;
+    });
+  }
+
   Future<void> _startPlayback() async {
     await widget.audioEngine.init();
     if (!mounted || _notes.isEmpty) return;
 
     setState(() => _isPlaying = true);
-    await widget.audioEngine.playArtifactNote(_notes[_activeStep], channel: 0);
+    await widget.audioEngine.playArtifactNote(
+      _notes[_activeStep],
+      instrument: _instrument,
+      channel: 0,
+    );
     _restartTimer();
   }
 
@@ -61,8 +86,11 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
     _timer = Timer.periodic(Duration(milliseconds: _tempo.intervalMs), (_) async {
       if (!mounted || !_isPlaying || _notes.isEmpty) return;
       setState(() => _activeStep = (_activeStep + 1) % _notes.length);
-      await widget.audioEngine
-          .playArtifactNote(_notes[_activeStep], channel: 0);
+      await widget.audioEngine.playArtifactNote(
+        _notes[_activeStep],
+        instrument: _instrument,
+        channel: 0,
+      );
     });
   }
 
@@ -94,6 +122,9 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
             isPlaying: _isPlaying,
             selectedScale: _scale,
             selectedTempo: _tempo,
+            selectedInstrument: _instrument,
+            historyRecord: _history,
+            isLoadingHistory: _isLoadingHistory,
             onTogglePlay: () {
               if (_isPlaying) {
                 _stopPlayback();
@@ -111,24 +142,25 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
               setState(() => _tempo = newTempo);
               if (_isPlaying) _restartTimer();
             },
+            onChangeInstrument: (inst) async {
+              setState(() => _instrument = inst);
+              await widget.audioEngine.selectInstrument(inst, channel: 0);
+            },
+            onSearchHistory: _searchHistory,
           ),
-
-          // Tombol kembali di pojok kiri atas (aman dari notch/status bar).
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: IconButton(
                 onPressed: () => Navigator.pop(context),
                 style: IconButton.styleFrom(
-                  backgroundColor: Colors.black.withValues(alpha: 0.45),
-                  foregroundColor: Colors.white,
+                  backgroundColor: const Color(0xFFF7EFE2).withValues(alpha: 0.85),
+                  foregroundColor: _inkColor,
                 ),
                 icon: const Icon(Icons.arrow_back_rounded),
               ),
             ),
           ),
-
-          // Mini-player melayang di bagian bawah saat membaca.
           Positioned(
             left: 16,
             right: 16,
@@ -139,7 +171,7 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 borderRadius: 16,
-                opacity: 0.16,
+                opacity: 0.88,
                 child: Row(
                   children: [
                     Container(
@@ -147,19 +179,19 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
                       height: 12,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: currentNote?.dominantColor ?? Colors.white54,
+                        color: currentNote?.dominantColor ?? _inkColor,
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        '${widget.item.name} · ${currentNote?.displayLabel ?? '—'}',
+                        '${_instrument.label} · ${currentNote?.displayLabel ?? '—'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: Colors.white,
+                          color: _inkColor,
                           fontSize: 13,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -175,7 +207,7 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
                         _isPlaying
                             ? Icons.pause_circle_filled
                             : Icons.play_circle_filled,
-                        color: Colors.white,
+                        color: _inkColor,
                         size: 30,
                       ),
                     ),

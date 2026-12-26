@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/artifact_editorial.dart';
+import '../models/artifact_instrument.dart';
 import '../models/artifact_item.dart';
 import '../models/artifact_note.dart';
+import 'history_lookup_service.dart';
 import 'sonification_service.dart';
 
-/// Penyimpanan in-memory sederhana untuk Arsip Komunitas dan fitur Mix / Layer.
+/// In-memory Community Archive with 3 English historical collector entries.
 class ArchiveStore extends ChangeNotifier {
   ArchiveStore() {
     _items.addAll(_buildInitialDummyItems());
@@ -27,7 +29,6 @@ class ArchiveStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Memilih hingga 2 item untuk diputar bersamaan sebagai ambient soundscape.
   void toggleMixSelection(String id) {
     if (_selectedForMixIds.contains(id)) {
       _selectedForMixIds.remove(id);
@@ -48,102 +49,126 @@ class ArchiveStore extends ChangeNotifier {
   List<ArtifactItem> _buildInitialDummyItems() {
     return [
       ArtifactItem(
-        id: 'dummy-ming-vase',
-        name: 'Guci Porselen Ming',
-        category: 'Keramik',
-        accentColor: const Color(0xFF4A7C9B),
+        id: 'dummy-davinci-monalisa',
+        name: 'Leonardo da Vinci — Mona Lisa',
+        category: 'Painting & Portrait',
+        accentColor: const Color(0xFF9E7B52),
         scale: PentatonicScale.cMajor,
+        instrument: ArtifactInstrument.lute,
         notes: SonificationService.generateDummyNotes(
           scale: PentatonicScale.cMajor,
-          baseColor: const Color(0xFF4A7C9B),
+          baseColor: const Color(0xFF9E7B52),
           seed: 11,
         ),
+        history: const HistoricalRecord(
+          found: true,
+          title: 'Leonardo da Vinci',
+          subtitle: 'Italian Renaissance polymath (1452–1519)',
+          summary:
+              'Leonardo di ser Piero da Vinci was an Italian polymath of the High Renaissance who was active as a painter, draughtsman, engineer, scientist, theorist, sculptor, and architect. His portrait Mona Lisa (c. 1503–1519) is famed for sfumato shading and its enigmatic expression.',
+        ),
         editorial: const ArtifactEditorialInfo(
-          headline: 'PORCELAIN\nHORIZON',
+          headline: 'RENAISSANCE\nSFUMATO',
           leadStatement:
-              'Glasir biru kobalt di atas porselen putih yang memantulkan ketenangan dan kejernihan nada C Major Pentatonic.',
+              'Warm umber glazes and golden oil tones translated into Renaissance Lute and C Major Pentatonic harmonies.',
           pullQuote:
-              '“Cobalt pigment fired at 1,300°C becomes a calm, crystalline chord.”',
-          backdropColor: Color(0xFF101C26),
-          glowColor: Color(0xFF4A7C9B),
+              '“Art is never finished, only abandoned—and now heard across time.”',
+          backdropColor: Color(0xFFF2E7D3),
+          glowColor: Color(0xFF9E7B52),
           sections: [
             EditorialSection(
-              question: 'WHAT DEFINES THIS ARTIFACT?',
+              question: 'WHAT DOES THE VISUAL SPECTRUM REVEAL?',
               answer:
-                  'Motif kobalt pada keramik bergaya Dinasti Ming memiliki kontras tinggi antara biru tua dan putih gading, menghasilkan lompatan interval pentatonik yang jernih dan lapang.',
+                  'Layered Renaissance oil glazes create gentle luminance transitions from warm amber highlights to deep umber shadows.',
             ),
             EditorialSection(
-              question: 'HOW DOES IT SOUND?',
+              question: 'WHY THIS INSTRUMENT?',
               answer:
-                  'Dipetakan ke C Major Pentatonic dengan tempo stabil untuk menghadirkan suasana galeri keramik yang tenang.',
+                  'Paired with a real Lute preset from the bundled SoundFont to evoke 16th-century Florentine court music.',
             ),
           ],
         ),
         createdAt: DateTime.now().subtract(const Duration(hours: 5)),
       ),
       ArtifactItem(
-        id: 'dummy-majapahit-coin',
-        name: 'Koin Perak Majapahit',
-        category: 'Koin Kuno',
-        accentColor: const Color(0xFF9C7A4C),
-        scale: PentatonicScale.aMinor,
+        id: 'dummy-ming-fortress',
+        name: 'Ming Frontier Scroll',
+        category: 'Painting & Portrait',
+        accentColor: const Color(0xFFC29A63),
+        scale: PentatonicScale.cMajor,
+        instrument: ArtifactInstrument.guzheng,
         notes: SonificationService.generateDummyNotes(
-          scale: PentatonicScale.aMinor,
-          baseColor: const Color(0xFF9C7A4C),
+          scale: PentatonicScale.cMajor,
+          baseColor: const Color(0xFFC29A63),
           seed: 23,
         ),
+        history: const HistoricalRecord(
+          found: true,
+          title: 'Ming dynasty',
+          subtitle: 'Imperial dynasty of China (1368–1644)',
+          summary:
+              'The Ming dynasty was an imperial dynasty of China, ruling from 1368 to 1644 following the collapse of the Yuan dynasty. Known for monumental frontier fortifications, silk scroll painting, and blue-and-white porcelain.',
+        ),
         editorial: const ArtifactEditorialInfo(
-          headline: 'SOVEREIGN\nEMBER',
+          headline: 'IMPERIAL\nFRONTIER',
           leadStatement:
-              'Patina perunggu keemasan yang merekam jejak perdagangan Nusantara dalam alunan A Minor Pentatonic.',
+              'Aged silk ochre and ink-wash fortress silhouettes resonating through plucked Guzheng pentatonic strings.',
           pullQuote:
-              '“Every worn edge carries the warmth of centuries passed from hand to hand.”',
-          backdropColor: Color(0xFF28160B),
-          glowColor: Color(0xFF9C7A4C),
+              '“Sandstone ramparts and silk scrolls carry the rhythm of ancient caravans.”',
+          backdropColor: Color(0xFFF3E8D2),
+          glowColor: Color(0xFFC29A63),
           sections: [
             EditorialSection(
-              question: 'WHAT DEFINES THIS ARTIFACT?',
+              question: 'WHAT DOES THE VISUAL SPECTRUM REVEAL?',
               answer:
-                  'Permukaan koin yang teroksidasi hangat memicu chordNote lembut pada kolom-kolom berwarna tembaga, menciptakan lapisan harmoni yang intim.',
+                  'Broad ochre silk expanses trigger warm chordNotes, balanced by crisp dark ink strokes along the lower horizon.',
             ),
             EditorialSection(
-              question: 'HOW DOES IT SOUND?',
+              question: 'WHY THIS INSTRUMENT?',
               answer:
-                  'Nuansa A Minor Pentatonic memberikan karakter misterius namun hangat, cocok didengarkan saat meneliti detail ukiran koin.',
+                  'Guzheng captures the authentic plucked silk-string resonance of traditional Chinese historical scrolls.',
             ),
           ],
         ),
         createdAt: DateTime.now().subtract(const Duration(days: 1)),
       ),
       ArtifactItem(
-        id: 'dummy-ammonite-fossil',
-        name: 'Fosil Ammonite Purba',
-        category: 'Fosil',
-        accentColor: const Color(0xFF6B655B),
+        id: 'dummy-majapahit-coin',
+        name: 'Majapahit Bronze Coin',
+        category: 'Ancient Coin',
+        accentColor: const Color(0xFF7D6144),
         scale: PentatonicScale.aMinor,
+        instrument: ArtifactInstrument.gamelan,
         notes: SonificationService.generateDummyNotes(
           scale: PentatonicScale.aMinor,
-          baseColor: const Color(0xFF6B655B),
+          baseColor: const Color(0xFF7D6144),
           seed: 37,
         ),
+        history: const HistoricalRecord(
+          found: true,
+          title: 'Majapahit',
+          subtitle: 'Javanese Hindu-Buddhist thalassocratic empire (1293–1527)',
+          summary:
+              'Majapahit was a Javanese Hindu-Buddhist thalassocratic empire in Southeast Asia based on the island of Java. At its peak, it was one of the greatest empires in the history of Indonesia and Southeast Asia.',
+        ),
         editorial: const ArtifactEditorialInfo(
-          headline: 'SPIRAL\nSEDIMENT',
+          headline: 'SOVEREIGN\nBRONZE',
           leadStatement:
-              'Geometri spiral purba yang membatu dalam gradasi batu kapur gelap dan gema ambient yang dalam.',
+              'Oxidized bronze patina mapped into meditative Gamelan metallophone tones in A Minor Pentatonic.',
           pullQuote:
-              '“Time carved into mineral chambers, now echoing as slow pentatonic waves.”',
-          backdropColor: Color(0xFF1A1815),
-          glowColor: Color(0xFF8C8273),
+              '“Every worn edge records centuries of maritime trade and craft.”',
+          backdropColor: Color(0xFFEDE1CC),
+          glowColor: Color(0xFF7D6144),
           sections: [
             EditorialSection(
-              question: 'WHAT DEFINES THIS ARTIFACT?',
+              question: 'WHAT DOES THE VISUAL SPECTRUM REVEAL?',
               answer:
-                  'Pola ruang spiral Ammonite menghasilkan perubahan kecerahan bertahap dari kiri ke kanan, membentuk gelombang melodi naik-turun yang organis.',
+                  'Dark weathered bronze tones yield subtle, contemplative intervals in A Minor Pentatonic.',
             ),
             EditorialSection(
-              question: 'HOW DOES IT SOUND?',
+              question: 'WHY THIS INSTRUMENT?',
               answer:
-                  'Berjalan di A Minor Pentatonic dengan dinamika velocity halus untuk menemani eksplorasi koleksi geologi.',
+                  'Gamelan metallophones mirror the bronze-forging heritage of Nusantara.',
             ),
           ],
         ),

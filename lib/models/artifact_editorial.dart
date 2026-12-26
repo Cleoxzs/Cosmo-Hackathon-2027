@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Satu blok informasi editorial (gaya majalah/museum Q&A) tentang artefak.
+/// One editorial Q&A / historical insight block.
 class EditorialSection {
   const EditorialSection({
     required this.question,
@@ -11,8 +11,7 @@ class EditorialSection {
   final String answer;
 }
 
-/// Informasi editorial & palet adaptif yang dihasilkan dari foto artefak
-/// agar pengguna bisa membaca cerita visualnya sambil mendengarkan musik.
+/// Adaptive antique-parchment editorial profile generated from the scanned image.
 class ArtifactEditorialInfo {
   const ArtifactEditorialInfo({
     required this.headline,

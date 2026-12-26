@@ -15,15 +15,16 @@ class ArtifactToneApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'ArtifactTone',
+      title: 'ArtifactTone — History Through The Time',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0D0D0D),
-        colorScheme: const ColorScheme.dark(
-          surface: Color(0xFF161616),
-          primary: Colors.white,
-          onPrimary: Colors.black,
+        brightness: Brightness.light,
+        scaffoldBackgroundColor: const Color(0xFFF3E9D7),
+        colorScheme: const ColorScheme.light(
+          surface: Color(0xFFEADBC3),
+          primary: Color(0xFF1E1813),
+          onPrimary: Color(0xFFF6EDE0),
+          secondary: Color(0xFF6D5236),
         ),
         useMaterial3: true,
       ),
@@ -67,7 +68,7 @@ class _HomeShellState extends State<_HomeShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0D0D0D),
+      backgroundColor: const Color(0xFFF3E9D7),
       body: IndexedStack(
         index: _currentIndex,
         children: [
@@ -83,29 +84,33 @@ class _HomeShellState extends State<_HomeShell> {
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF121212),
+          color: const Color(0xFFEADBC3),
           border: Border(
-            top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+            top: BorderSide(
+              color: const Color(0xFF6D5236).withValues(alpha: 0.22),
+            ),
           ),
         ),
         child: NavigationBar(
           height: 66,
           backgroundColor: Colors.transparent,
-          indicatorColor: Colors.white.withValues(alpha: 0.12),
+          indicatorColor: const Color(0xFF6D5236).withValues(alpha: 0.16),
           selectedIndex: _currentIndex,
           onDestinationSelected: _onTabSelected,
           destinations: const [
             NavigationDestination(
-              icon: Icon(Icons.qr_code_scanner_outlined, color: Colors.white54),
-              selectedIcon: Icon(Icons.qr_code_scanner, color: Colors.white),
+              icon: Icon(Icons.qr_code_scanner_outlined,
+                  color: Color(0xFF6D5236)),
+              selectedIcon:
+                  Icon(Icons.qr_code_scanner, color: Color(0xFF1E1813)),
               label: 'Scanner',
             ),
             NavigationDestination(
               icon: Icon(Icons.collections_bookmark_outlined,
-                  color: Colors.white54),
+                  color: Color(0xFF6D5236)),
               selectedIcon:
-                  Icon(Icons.collections_bookmark, color: Colors.white),
-              label: 'Arsip',
+                  Icon(Icons.collections_bookmark, color: Color(0xFF1E1813)),
+              label: 'Archive',
             ),
           ],
         ),

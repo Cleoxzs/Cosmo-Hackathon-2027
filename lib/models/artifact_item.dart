@@ -1,16 +1,19 @@
 import 'package:material_ui/material_ui.dart';
+import '../services/history_lookup_service.dart';
 import 'artifact_editorial.dart';
+import 'artifact_instrument.dart';
 import 'artifact_note.dart';
 
-/// Kategori artefak/koleksi yang didukung di Arsip Komunitas.
+/// Supported collector categories in the Community Archive.
 const List<String> artifactCategories = [
-  'Keramik',
-  'Koin Kuno',
-  'Fosil',
-  'Lainnya',
+  'Ceramics',
+  'Ancient Coin',
+  'Painting & Portrait',
+  'Fossil & Relic',
+  'Architecture',
 ];
 
-/// Model item artefak tersimpan di arsip lokal/komunitas.
+/// Saved artifact entry in the local Community Archive.
 class ArtifactItem {
   const ArtifactItem({
     required this.id,
@@ -19,8 +22,10 @@ class ArtifactItem {
     this.imagePath,
     required this.accentColor,
     required this.scale,
+    required this.instrument,
     required this.notes,
     required this.editorial,
+    this.history,
     required this.createdAt,
   });
 
@@ -30,7 +35,9 @@ class ArtifactItem {
   final String? imagePath;
   final Color accentColor;
   final PentatonicScale scale;
+  final ArtifactInstrument instrument;
   final List<ArtifactNote> notes;
   final ArtifactEditorialInfo editorial;
+  final HistoricalRecord? history;
   final DateTime createdAt;
 }

@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:artifact_tone/models/artifact_instrument.dart';
 import 'package:artifact_tone/models/artifact_note.dart';
+import 'package:artifact_tone/services/history_lookup_service.dart';
 import 'package:artifact_tone/services/sonification_service.dart';
 
 void main() {
@@ -41,5 +43,17 @@ void main() {
     expect(result.detectedScale, PentatonicScale.aMinor);
     expect(result.notes.first.chordNote, isNull);
     expect(result.notes.first.velocity, inInclusiveRange(50, 110));
+  });
+
+  test('All 24 real SoundFont instruments are registered', () {
+    expect(ArtifactInstrument.values.length, 24);
+  });
+
+  test('HistoryLookupService returns History Not Known on empty query',
+      () async {
+    final service = HistoryLookupService();
+    final record = await service.lookupHistory('');
+    expect(record.found, isFalse);
+    expect(record.title, 'History Not Known');
   });
 }

@@ -3,31 +3,32 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import '../models/artifact_editorial.dart';
+import '../models/artifact_instrument.dart';
 import '../models/artifact_note.dart';
 
-/// Hasil analisis visual gambar menjadi urutan nada pentatonik & info editorial.
+/// Result of visual-to-music sonification in English.
 class SonificationResult {
   const SonificationResult({
     required this.notes,
     required this.detectedScale,
+    required this.suggestedInstrument,
     required this.averageBrightness,
     required this.editorial,
   });
 
   final List<ArtifactNote> notes;
   final PentatonicScale detectedScale;
+  final ArtifactInstrument suggestedInstrument;
   final double averageBrightness;
   final ArtifactEditorialInfo editorial;
 }
 
-/// Service inti Image-to-Music untuk mengubah gambar artefak menjadi nada ambient
-/// sekaligus menyusun informasi editorial adaptif untuk dibaca sambil mendengarkan.
+/// Core Image-to-Music service: scans pixel columns left-to-right, maps
+/// brightness & color warmth to pentatonic notes, and builds English editorial context.
 class SonificationService {
   static const int defaultSteps = 16;
   static const int sampleHeight = 16;
 
-  /// Menganalisis bytes gambar: resize kecil (16x16), pindai kolom kiri-ke-kanan,
-  /// lalu petakan brightness & kehangatan warna ke tangga nada pentatonik.
   Future<SonificationResult> analyzeImageBytes(
     Uint8List bytes, {
     int steps = defaultSteps,
@@ -35,7 +36,7 @@ class SonificationService {
   }) async {
     final decoded = img.decodeImage(bytes);
     if (decoded == null) {
-      throw ArgumentError('Format gambar tidak didukung atau rusak.');
+      throw ArgumentError('Unsupported or corrupted image format.');
     }
 
     final resized = img.copyResize(
@@ -95,6 +96,12 @@ class SonificationService {
             ? PentatonicScale.cMajor
             : PentatonicScale.aMinor);
 
+    final suggestedInstrument = _suggestInstrument(
+      avgR: overallR,
+      avgB: overallB,
+      avgBrightness: overallBrightness,
+    );
+
     final notes = _mapStatsToNotes(columnStats, selectedScale);
     final editorial = buildEditorialFromNotes(
       notes: notes,
@@ -108,12 +115,26 @@ class SonificationService {
     return SonificationResult(
       notes: notes,
       detectedScale: selectedScale,
+      suggestedInstrument: suggestedInstrument,
       averageBrightness: overallBrightness,
       editorial: editorial,
     );
   }
 
-  /// Memetakan ulang statistik warna dengan scale berbeda tanpa membaca ulang gambar.
+  static ArtifactInstrument _suggestInstrument({
+    required double avgR,
+    required double avgB,
+    required double avgBrightness,
+  }) {
+    final isWarm = avgR > avgB + 18;
+    final isCool = avgB > avgR + 18;
+    if (isWarm && avgBrightness >= 130) return ArtifactInstrument.guzheng;
+    if (isWarm) return ArtifactInstrument.lute;
+    if (isCool && avgBrightness >= 120) return ArtifactInstrument.harp;
+    if (isCool) return ArtifactInstrument.cello;
+    return ArtifactInstrument.feltPiano;
+  }
+
   List<ArtifactNote> remapNotesForScale(
     List<ArtifactNote> existingNotes,
     PentatonicScale scale,
@@ -129,7 +150,6 @@ class SonificationService {
     }).toList();
   }
 
-  /// Menyusun narasi editorial & palet warna latar adaptif dari hasil pindai.
   static ArtifactEditorialInfo buildEditorialFromNotes({
     required List<ArtifactNote> notes,
     required PentatonicScale scale,
@@ -144,47 +164,46 @@ class SonificationService {
     final isBright = avgBrightness >= 115;
     final chordSteps = notes.where((n) => n.chordNote != null).length;
 
-    // Turunkan warna latar belakang yang dalam & kaya dari warna dominan foto
-    // agar teks editorial berwarna krem/putih tetap nyaman dibaca.
-    final baseR = (avgR * 0.22).round().clamp(14, 54);
-    final baseG = (avgG * 0.18).round().clamp(12, 42);
-    final baseB = (avgB * 0.22).round().clamp(14, 52);
+    // Warm antique parchment backdrop tinted subtly by the artifact's palette.
+    final baseR = (232 + ((avgR - 128) * 0.08)).round().clamp(220, 246);
+    final baseG = (220 + ((avgG - 128) * 0.07)).round().clamp(206, 236);
+    final baseB = (198 + ((avgB - 128) * 0.08)).round().clamp(182, 222);
     final backdropColor = Color.fromARGB(255, baseR, baseG, baseB);
 
     final glowColor = Color.fromARGB(
       255,
-      avgR.round().clamp(60, 235),
-      avgG.round().clamp(55, 220),
-      avgB.round().clamp(60, 235),
+      avgR.round().clamp(90, 200),
+      avgG.round().clamp(75, 170),
+      avgB.round().clamp(60, 155),
     );
 
     final String moodHeadline;
     if (customHeadline != null && customHeadline.trim().isNotEmpty) {
       moodHeadline = customHeadline.trim().toUpperCase();
     } else if (isWarm && isBright) {
-      moodHeadline = 'SUNLIT\nRELIC';
+      moodHeadline = 'OCHRE\nCHRONICLE';
     } else if (isWarm) {
-      moodHeadline = 'EMBER\nARCHIVE';
+      moodHeadline = 'SEPIA\nARCHIVE';
     } else if (isCool && isBright) {
-      moodHeadline = 'CELESTIAL\nGLAZE';
+      moodHeadline = 'VELLUM\nHORIZON';
     } else if (isCool) {
-      moodHeadline = 'MIDNIGHT\nPATINA';
+      moodHeadline = 'STONE\nCHRONICLE';
     } else {
-      moodHeadline = 'TIMELESS\nECHO';
+      moodHeadline = 'HISTORY\nTHROUGH TIME';
     }
 
     final toneCharacter = isWarm
-        ? 'nada hangat bernuansa tanah dan cahaya senja'
+        ? 'warm parchment and earthen ochre tones'
         : isCool
-            ? 'resonansi sejuk yang tenang dan kontemplatif'
-            : 'keseimbangan monokrom yang lembut dan meditatif';
+            ? 'cool slate and weathered stone resonances'
+            : 'balanced antique monochrome textures';
 
     final leadStatement =
-        'Artefak ini memancarkan $toneCharacter—diterjemahkan langsung dari ${notes.length} kolom piksel ke ${scale.label}.';
+        'This artifact radiates $toneCharacter—translated from ${notes.length} vertical pixel columns into ${scale.label}.';
 
     final pullQuote = isBright
-        ? '“Every surface holds a quiet melody waiting for light to read it.”'
-        : '“In shadow and patina, the oldest stories resonate the deepest.”';
+        ? '“Every surface preserves a quiet melody waiting for light to read it.”'
+        : '“In shadow, pigment, and patina, the oldest stories resonate the deepest.”';
 
     final minVel = notes.isEmpty
         ? 50
@@ -197,17 +216,12 @@ class SonificationService {
       EditorialSection(
         question: 'WHAT DOES THE VISUAL SPECTRUM REVEAL?',
         answer:
-            'Rata-rata kecerahan objek berada di ${avgBrightness.round()}/255 dengan karakter warna ${isWarm ? 'hangat (dominan merah/amber)' : isCool ? 'dingin (dominan biru/batu)' : 'netral seimbang'}. Setiap garis vertikal pada foto dipindai dari kiri ke kanan untuk membentuk kontur melodi yang unik.',
+            'Average luminance is ${avgBrightness.round()}/255 with a ${isWarm ? 'warm (amber/ochre-dominant)' : isCool ? 'cool (slate/cobalt-dominant)' : 'neutral'} palette. Each vertical slice from left to right shapes the melodic contour.',
       ),
       EditorialSection(
         question: 'WHY DOES IT SOUND LIKE THIS?',
         answer:
-            'Sistem memilih ${scale.label} agar setiap transisi antar piksel tetap harmonis tanpa nada sumbang. Sebanyak $chordSteps dari ${notes.length} langkah memiliki warna hangat (R > B + 20) sehingga memicu chordNote lembut dua langkah di bawah nada utama, dengan dinamika velocity $minVel–$maxVel.',
-      ),
-      EditorialSection(
-        question: 'HOW TO EXPERIENCE THIS PIECE?',
-        answer:
-            'Biarkan garis pemindai bergerak perlahan sambil membaca detail permukaan, retakan halus, atau kilau koleksi Anda. Anda dapat mengganti tempo (Slow 800ms untuk suasana museum, Fast 450ms untuk ritme lebih hidup) atau memadukannya dengan artefak lain di tab Arsip.',
+            'Mapped to ${scale.label} so every transition remains calm and consonant. $chordSteps of ${notes.length} columns carry warm tones (R > B + 20), adding a gentle harmonic chordNote two scale steps below with velocities from $minVel to $maxVel.',
       ),
     ];
 
@@ -234,8 +248,6 @@ class SonificationService {
     final noteIndex = (normalized * (scaleNotes.length - 1)).round();
     final midiNote = scaleNotes[noteIndex];
 
-    // Jika kolom cenderung hangat (avgR > avgB + 20), tambahkan chordNote
-    // lembut 2 langkah di bawah nada utama dalam tangga nada yang sama.
     int? chordNote;
     if (stat.avgR > stat.avgB + 20) {
       final chordIndex = max(0, noteIndex - 2);
@@ -244,7 +256,6 @@ class SonificationService {
       }
     }
 
-    // Velocity lembut 50-110 mengikuti tingkat kecerahan.
     final velocity = (50 + normalized * 60).round().clamp(50, 110);
 
     final dominantColor = Color.fromARGB(
@@ -263,7 +274,6 @@ class SonificationService {
     );
   }
 
-  /// Menghasilkan pola nada dummy yang musikal untuk data awal Arsip Komunitas.
   static List<ArtifactNote> generateDummyNotes({
     required PentatonicScale scale,
     required Color baseColor,

@@ -1,12 +1,15 @@
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import '../models/artifact_editorial.dart';
+import '../models/artifact_instrument.dart';
 import '../models/artifact_note.dart';
+import '../services/history_lookup_service.dart';
 import 'glass_panel.dart';
 
-/// Tampilan editorial imersif (gaya majalah/museum) yang memadukan foto artefak,
-/// garis scanner live, dan informasi cerita yang bisa dibaca sambil musik diputar.
-class ArtifactEditorialBody extends StatelessWidget {
+/// Editorial "History Through The Time" view:
+/// Warm antique parchment palette, live vertical scanner, 24 real instruments,
+/// and English Wikipedia historical lookup ("History not known" fallback).
+class ArtifactEditorialBody extends StatefulWidget {
   const ArtifactEditorialBody({
     super.key,
     required this.imagePath,
@@ -16,9 +19,14 @@ class ArtifactEditorialBody extends StatelessWidget {
     required this.isPlaying,
     required this.selectedScale,
     required this.selectedTempo,
+    required this.selectedInstrument,
+    required this.historyRecord,
+    required this.isLoadingHistory,
     required this.onTogglePlay,
     required this.onChangeScale,
     required this.onChangeTempo,
+    required this.onChangeInstrument,
+    required this.onSearchHistory,
     this.onSave,
     this.onPickCamera,
     this.onPickGallery,
@@ -32,72 +40,197 @@ class ArtifactEditorialBody extends StatelessWidget {
   final bool isPlaying;
   final PentatonicScale selectedScale;
   final PlaybackTempo selectedTempo;
+  final ArtifactInstrument selectedInstrument;
+  final HistoricalRecord? historyRecord;
+  final bool isLoadingHistory;
   final VoidCallback onTogglePlay;
   final ValueChanged<PentatonicScale> onChangeScale;
   final ValueChanged<PlaybackTempo> onChangeTempo;
+  final ValueChanged<ArtifactInstrument> onChangeInstrument;
+  final ValueChanged<String> onSearchHistory;
   final VoidCallback? onSave;
   final VoidCallback? onPickCamera;
   final VoidCallback? onPickGallery;
   final double trailingBottomPadding;
 
   @override
+  State<ArtifactEditorialBody> createState() => _ArtifactEditorialBodyState();
+}
+
+class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
+  final TextEditingController _historyQueryController = TextEditingController();
+
+  static const Color _inkColor = Color(0xFF1E1813);
+  static const Color _sepiaColor = Color(0xFF6D5236);
+
+  static const List<String> _quickHistoricalQueries = [
+    'Leonardo da Vinci',
+    'Mona Lisa',
+    'Great Wall of China',
+    'Terracotta Army',
+    'Ming dynasty',
+    'Majapahit',
+  ];
+
+  @override
+  void dispose() {
+    _historyQueryController.dispose();
+    super.dispose();
+  }
+
+  void _openInstrumentPicker(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFFF3E9D7),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 12),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: _sepiaColor.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 14, 20, 8),
+                child: Row(
+                  children: [
+                    Text(
+                      'Select Real Instrument (24)',
+                      style: TextStyle(
+                        color: _inkColor,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  itemCount: ArtifactInstrument.values.length,
+                  separatorBuilder: (_, _) => Divider(
+                    height: 1,
+                    color: _sepiaColor.withValues(alpha: 0.12),
+                  ),
+                  itemBuilder: (_, index) {
+                    final inst = ArtifactInstrument.values[index];
+                    final selected = inst == widget.selectedInstrument;
+                    return ListTile(
+                      dense: true,
+                      selected: selected,
+                      selectedTileColor: _sepiaColor.withValues(alpha: 0.12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      leading: Icon(
+                        inst.isPercussion
+                            ? Icons.album_outlined
+                            : Icons.music_note_rounded,
+                        color: selected ? _inkColor : _sepiaColor,
+                      ),
+                      title: Text(
+                        inst.label,
+                        style: TextStyle(
+                          color: _inkColor,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: Text(
+                        inst.region,
+                        style: TextStyle(
+                          color: _sepiaColor.withValues(alpha: 0.85),
+                          fontSize: 11,
+                        ),
+                      ),
+                      trailing: selected
+                          ? const Icon(Icons.check_circle, color: _inkColor)
+                          : null,
+                      onTap: () {
+                        widget.onChangeInstrument(inst);
+                        Navigator.pop(ctx);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final currentNote =
-        notes.isNotEmpty && activeStep >= 0 && activeStep < notes.length
-            ? notes[activeStep]
-            : null;
+    final notes = widget.notes;
+    final currentNote = notes.isNotEmpty &&
+            widget.activeStep >= 0 &&
+            widget.activeStep < notes.length
+        ? notes[widget.activeStep]
+        : null;
+    final history = widget.historyRecord ?? HistoricalRecord.notKnown();
 
     return Container(
-      color: editorial.backdropColor,
+      color: widget.editorial.backdropColor,
       child: Stack(
         children: [
-          // Lapisan glow atmosferik lembut di latar belakang (menyerupai awan/kabut pada referensi).
           Positioned(
             top: 320,
             left: -80,
             child: _AtmosphericGlow(
-              color: editorial.glowColor.withValues(alpha: 0.18),
+              color: widget.editorial.glowColor.withValues(alpha: 0.16),
               size: 280,
             ),
           ),
           Positioned(
-            top: 660,
+            top: 680,
             right: -70,
             child: _AtmosphericGlow(
-              color: editorial.glowColor.withValues(alpha: 0.14),
+              color: widget.editorial.glowColor.withValues(alpha: 0.14),
               size: 300,
             ),
           ),
-
           SingleChildScrollView(
-            padding: EdgeInsets.only(bottom: trailingBottomPadding),
+            padding: EdgeInsets.only(bottom: widget.trailingBottomPadding),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 1. HERO FULL-BLEED + GARIS SCANNER VERTIKAL + FADE KE BACKDROP
+                // 1. HERO + MISTY PARCHMENT FADE + LIVE SCANNER
                 SizedBox(
-                  height: 370,
+                  height: 360,
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final width = constraints.maxWidth;
                       final stepCount = notes.isEmpty ? 16 : notes.length;
                       final stepWidth = width / stepCount;
-                      final scannerX = activeStep >= 0
-                          ? (activeStep * stepWidth) + (stepWidth / 2)
+                      final scannerX = widget.activeStep >= 0
+                          ? (widget.activeStep * stepWidth) + (stepWidth / 2)
                           : 0.0;
 
                       return Stack(
                         fit: StackFit.expand,
                         children: [
-                          if (imagePath != null)
+                          if (widget.imagePath != null)
                             Image.file(
-                              File(imagePath!),
+                              File(widget.imagePath!),
                               fit: BoxFit.cover,
                             )
                           else
                             _SpectrumHeroArt(notes: notes),
 
-                          // Gradasi lembut atas & bawah agar foto melebur ke latar editorial.
+                          // Misty parchment cloud fade into backdrop.
                           Container(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
@@ -105,22 +238,23 @@ class ArtifactEditorialBody extends StatelessWidget {
                                 end: Alignment.bottomCenter,
                                 stops: const [0.0, 0.35, 0.72, 1.0],
                                 colors: [
-                                  Colors.black.withValues(alpha: 0.45),
+                                  Colors.black.withValues(alpha: 0.32),
                                   Colors.transparent,
-                                  editorial.backdropColor
-                                      .withValues(alpha: 0.65),
-                                  editorial.backdropColor,
+                                  widget.editorial.backdropColor
+                                      .withValues(alpha: 0.72),
+                                  widget.editorial.backdropColor,
                                 ],
                               ),
                             ),
                           ),
 
-                          // Garis scanner vertikal bercahaya putih.
-                          if (notes.isNotEmpty && activeStep >= 0)
+                          // Glowing vertical scanner line.
+                          if (notes.isNotEmpty && widget.activeStep >= 0)
                             AnimatedPositioned(
                               duration: Duration(
-                                milliseconds: isPlaying
-                                    ? (selectedTempo.intervalMs * 0.85).round()
+                                milliseconds: widget.isPlaying
+                                    ? (widget.selectedTempo.intervalMs * 0.85)
+                                        .round()
                                     : 220,
                               ),
                               curve: Curves.easeOutCubic,
@@ -134,13 +268,13 @@ class ArtifactEditorialBody extends StatelessWidget {
                                   boxShadow: [
                                     BoxShadow(
                                       color:
-                                          Colors.white.withValues(alpha: 0.75),
+                                          Colors.white.withValues(alpha: 0.8),
                                       blurRadius: 14,
                                       spreadRadius: 2,
                                     ),
                                     BoxShadow(
                                       color: (currentNote?.dominantColor ??
-                                              editorial.glowColor)
+                                              widget.editorial.glowColor)
                                           .withValues(alpha: 0.55),
                                       blurRadius: 24,
                                       spreadRadius: 4,
@@ -150,11 +284,11 @@ class ArtifactEditorialBody extends StatelessWidget {
                               ),
                             ),
 
-                          // Judul editorial besar di atas hero.
+                          // Editorial headline inspired by "NEFELA — HISTORY THROUGH THE TIME".
                           Positioned(
-                            left: 24,
-                            right: 24,
-                            bottom: 26,
+                            left: 22,
+                            right: 22,
+                            bottom: 18,
                             child: Column(
                               children: [
                                 Container(
@@ -163,11 +297,11 @@ class ArtifactEditorialBody extends StatelessWidget {
                                     vertical: 5,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.42),
+                                    color: const Color(0xFFF7EFE2)
+                                        .withValues(alpha: 0.85),
                                     borderRadius: BorderRadius.circular(20),
                                     border: Border.all(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.22),
+                                      color: _sepiaColor.withValues(alpha: 0.3),
                                     ),
                                   ),
                                   child: Row(
@@ -179,34 +313,44 @@ class ArtifactEditorialBody extends StatelessWidget {
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
                                           color: currentNote?.dominantColor ??
-                                              Colors.white70,
+                                              _sepiaColor,
                                         ),
                                       ),
                                       const SizedBox(width: 8),
                                       Text(
-                                        isPlaying && currentNote != null
-                                            ? 'PLAYING · ${currentNote.displayLabel}'
-                                            : '${selectedScale.shortLabel.toUpperCase()} · ${selectedTempo.intervalMs}MS',
+                                        widget.isPlaying && currentNote != null
+                                            ? '${widget.selectedInstrument.label.toUpperCase()} · ${currentNote.displayLabel}'
+                                            : '${widget.selectedInstrument.label.toUpperCase()} · ${widget.selectedScale.shortLabel.toUpperCase()}',
                                         style: const TextStyle(
-                                          color: Color(0xFFF5EFEA),
+                                          color: _inkColor,
                                           fontSize: 10,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: 1.1,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.9,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                                const SizedBox(height: 14),
+                                const SizedBox(height: 12),
                                 Text(
-                                  editorial.headline,
+                                  widget.editorial.headline,
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(
-                                    color: Color(0xFFFBF6F0),
-                                    fontSize: 38,
+                                    color: _inkColor,
+                                    fontSize: 36,
                                     height: 0.96,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.6,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'HISTORY THROUGH THE TIME',
+                                  style: TextStyle(
+                                    color: _sepiaColor.withValues(alpha: 0.95),
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.8,
+                                    letterSpacing: 2.2,
                                   ),
                                 ),
                               ],
@@ -218,50 +362,48 @@ class ArtifactEditorialBody extends StatelessWidget {
                   ),
                 ),
 
-                // 2. LEAD STATEMENT & TOMBOL AKSI PILL
+                // 2. LEAD STATEMENT & PILL BUTTONS
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 26),
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(
                     children: [
                       Text(
-                        editorial.leadStatement,
+                        widget.editorial.leadStatement,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Color(0xFFF3ECE6),
-                          fontSize: 17,
-                          height: 1.42,
+                        style: TextStyle(
+                          color: _inkColor.withValues(alpha: 0.88),
+                          fontSize: 15.5,
+                          height: 1.45,
                           fontWeight: FontWeight.w400,
                         ),
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 16),
                       Wrap(
                         spacing: 10,
                         runSpacing: 10,
                         alignment: WrapAlignment.center,
                         children: [
-                          OutlinedButton.icon(
-                            onPressed: onTogglePlay,
+                          ElevatedButton.icon(
+                            onPressed: widget.onTogglePlay,
                             icon: Icon(
-                              isPlaying
+                              widget.isPlaying
                                   ? Icons.pause_rounded
                                   : Icons.play_arrow_rounded,
                               size: 18,
                             ),
                             label: Text(
-                              isPlaying ? 'PAUSE MUSIC' : 'LISTEN TO ARTIFACT',
+                              widget.isPlaying
+                                  ? 'PAUSE MUSIC'
+                                  : 'PLAY SOUNDTRACK',
                               style: const TextStyle(
                                 fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 1.0,
                               ),
                             ),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFFFBF6F0),
-                              backgroundColor:
-                                  Colors.white.withValues(alpha: 0.08),
-                              side: BorderSide(
-                                color: Colors.white.withValues(alpha: 0.35),
-                              ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: _inkColor,
+                              foregroundColor: const Color(0xFFF6EDE0),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 18,
                                 vertical: 12,
@@ -269,28 +411,50 @@ class ArtifactEditorialBody extends StatelessWidget {
                               shape: const StadiumBorder(),
                             ),
                           ),
-                          if (onSave != null)
+                          OutlinedButton.icon(
+                            onPressed: () => _openInstrumentPicker(context),
+                            icon: const Icon(Icons.piano_outlined, size: 16),
+                            label: Text(
+                              widget.selectedInstrument.label,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: _inkColor,
+                              side: BorderSide(
+                                color: _sepiaColor.withValues(alpha: 0.45),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                          ),
+                          if (widget.onSave != null)
                             OutlinedButton.icon(
-                              onPressed: onSave,
+                              onPressed: widget.onSave,
                               icon: const Icon(
                                 Icons.bookmark_add_outlined,
                                 size: 16,
                               ),
                               label: const Text(
-                                'SIMPAN ARSIP',
+                                'SAVE ARCHIVE',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.9,
+                                  letterSpacing: 0.8,
                                 ),
                               ),
                               style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFFE5DDD6),
+                                foregroundColor: _inkColor,
                                 side: BorderSide(
-                                  color: Colors.white.withValues(alpha: 0.2),
+                                  color: _sepiaColor.withValues(alpha: 0.4),
                                 ),
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
+                                  horizontal: 14,
                                   vertical: 12,
                                 ),
                                 shape: const StadiumBorder(),
@@ -302,18 +466,18 @@ class ArtifactEditorialBody extends StatelessWidget {
                   ),
                 ),
 
-                const SizedBox(height: 26),
+                const SizedBox(height: 22),
 
-                // 3. STRIP SPEKTRUM 16 KOLOM INTERAKTIF
+                // 3. 16-COLUMN COLOR SPECTRUM BAR
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(
                     children: [
                       SizedBox(
-                        height: 22,
+                        height: 20,
                         child: Row(
                           children: List.generate(notes.length, (i) {
-                            final isCurrent = i == activeStep;
+                            final isCurrent = i == widget.activeStep;
                             return Expanded(
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 180),
@@ -324,8 +488,8 @@ class ArtifactEditorialBody extends StatelessWidget {
                                   borderRadius: BorderRadius.circular(4),
                                   border: isCurrent
                                       ? Border.all(
-                                          color: Colors.white,
-                                          width: 1.5,
+                                          color: _inkColor,
+                                          width: 1.8,
                                         )
                                       : null,
                                 ),
@@ -334,64 +498,257 @@ class ArtifactEditorialBody extends StatelessWidget {
                           }),
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       Text(
-                        '16-COLUMN SONIC SPECTRUM',
+                        '16-COLUMN CHROMATIC SCORE',
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.45),
+                          color: _sepiaColor.withValues(alpha: 0.8),
                           fontSize: 10,
-                          letterSpacing: 1.3,
-                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.4,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],
                   ),
                 ),
 
-                const SizedBox(height: 30),
+                const SizedBox(height: 24),
 
-                // 4. Q&A EDITORIAL SECTIONS (BISA DIBACA SAMBIL MUSIK BERMAIN)
+                // 4. HISTORICAL RECORD LOOKUP (ENGLISH WIKIPEDIA + "HISTORY NOT KNOWN")
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: GlassPanel(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.menu_book_rounded,
+                              size: 18,
+                              color: _sepiaColor,
+                            ),
+                            const SizedBox(width: 8),
+                            const Text(
+                              'HISTORICAL ARCHIVE (ENGLISH)',
+                              style: TextStyle(
+                                color: _inkColor,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.1,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _historyQueryController,
+                                style: const TextStyle(
+                                  color: _inkColor,
+                                  fontSize: 13,
+                                ),
+                                textInputAction: TextInputAction.search,
+                                onSubmitted: widget.onSearchHistory,
+                                decoration: InputDecoration(
+                                  hintText:
+                                      'Identify subject (e.g. Leonardo da Vinci, Mona Lisa)...',
+                                  hintStyle: TextStyle(
+                                    color: _sepiaColor.withValues(alpha: 0.65),
+                                    fontSize: 12,
+                                  ),
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: const Color(0xFFFDF8F0),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(
+                                      color: _sepiaColor.withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton.filled(
+                              onPressed: () => widget.onSearchHistory(
+                                _historyQueryController.text,
+                              ),
+                              style: IconButton.styleFrom(
+                                backgroundColor: _inkColor,
+                                foregroundColor: const Color(0xFFF7EFE2),
+                              ),
+                              icon: const Icon(Icons.search_rounded, size: 20),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: _quickHistoricalQueries.map((q) {
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ActionChip(
+                                  label: Text(q),
+                                  labelStyle: const TextStyle(
+                                    color: _inkColor,
+                                    fontSize: 11,
+                                  ),
+                                  backgroundColor: const Color(0xFFEADBC3),
+                                  side: BorderSide(
+                                    color: _sepiaColor.withValues(alpha: 0.25),
+                                  ),
+                                  onPressed: () {
+                                    _historyQueryController.text = q;
+                                    widget.onSearchHistory(q);
+                                  },
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        if (widget.isLoadingHistory)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 16),
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                color: _inkColor,
+                                strokeWidth: 2,
+                              ),
+                            ),
+                          )
+                        else
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (history.thumbnailUrl != null) ...[
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Image.network(
+                                        history.thumbnailUrl!,
+                                        width: 78,
+                                        height: 94,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, _, _) =>
+                                            const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            history.title,
+                                            style: const TextStyle(
+                                              color: _inkColor,
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            history.subtitle,
+                                            style: TextStyle(
+                                              color: _sepiaColor.withValues(
+                                                alpha: 0.9,
+                                              ),
+                                              fontSize: 12,
+                                              fontStyle: FontStyle.italic,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                              ] else ...[
+                                Text(
+                                  history.title,
+                                  style: const TextStyle(
+                                    color: _inkColor,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  history.subtitle,
+                                  style: TextStyle(
+                                    color: _sepiaColor.withValues(alpha: 0.9),
+                                    fontSize: 12,
+                                    fontStyle: FontStyle.italic,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                              Text(
+                                history.summary,
+                                style: TextStyle(
+                                  color: _inkColor.withValues(alpha: 0.86),
+                                  fontSize: 13.5,
+                                  height: 1.58,
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 26),
+
+                // 5. Q & A SONIC BREAKDOWN
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Center(
+                      const Center(
                         child: Text(
-                          'Q & A',
+                          'SONIC & VISUAL NOTES',
                           style: TextStyle(
-                            color: const Color(0xFFFBF6F0)
-                                .withValues(alpha: 0.85),
-                            fontSize: 22,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: 2.0,
+                            color: _inkColor,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.8,
                           ),
                         ),
                       ),
-                      const SizedBox(height: 22),
-                      ...editorial.sections.map((section) {
+                      const SizedBox(height: 18),
+                      ...widget.editorial.sections.map((section) {
                         return Padding(
-                          padding: const EdgeInsets.only(bottom: 22),
+                          padding: const EdgeInsets.only(bottom: 18),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 section.question,
                                 style: const TextStyle(
-                                  color: Color(0xFFFBF6F0),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                  color: _inkColor,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
                                   letterSpacing: 0.9,
                                 ),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 6),
                               Text(
                                 section.answer,
                                 style: TextStyle(
-                                  color: const Color(0xFFEAE2DA)
-                                      .withValues(alpha: 0.82),
-                                  fontSize: 14,
-                                  height: 1.58,
+                                  color: _inkColor.withValues(alpha: 0.82),
+                                  fontSize: 13.5,
+                                  height: 1.55,
                                 ),
                               ),
                             ],
@@ -402,40 +759,26 @@ class ArtifactEditorialBody extends StatelessWidget {
                   ),
                 ),
 
-                // 5. PULL QUOTE ATMOSFERIK
+                // 6. PULL QUOTE
                 Padding(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 24,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      gradient: RadialGradient(
-                        colors: [
-                          editorial.glowColor.withValues(alpha: 0.24),
-                          Colors.transparent,
-                        ],
-                      ),
-                    ),
-                    child: Text(
-                      editorial.pullQuote,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Color(0xFFFBF6F0),
-                        fontSize: 20,
-                        height: 1.35,
-                        fontWeight: FontWeight.w500,
-                      ),
+                      const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+                  child: Text(
+                    widget.editorial.pullQuote,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: _inkColor,
+                      fontSize: 18,
+                      height: 1.38,
+                      fontWeight: FontWeight.w600,
+                      fontStyle: FontStyle.italic,
                     ),
                   ),
                 ),
 
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
 
-                // 6. PANEL KONTROL MUSIK (SCALE & TEMPO + GANTI FOTO)
+                // 7. SCALE, TEMPO & CAMERA CONTROLS
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: GlassPanel(
@@ -447,25 +790,25 @@ class ArtifactEditorialBody extends StatelessWidget {
                             const Text(
                               'SCALE',
                               style: TextStyle(
-                                color: Color(0xFFD0C8C0),
+                                color: _sepiaColor,
                                 fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 1.0,
                               ),
                             ),
                             const Spacer(),
                             _ChoiceStrip<PentatonicScale>(
                               items: PentatonicScale.values,
-                              selected: selectedScale,
+                              selected: widget.selectedScale,
                               labelBuilder: (s) => s.shortLabel,
-                              onSelected: onChangeScale,
+                              onSelected: widget.onChangeScale,
                             ),
                           ],
                         ),
                         const SizedBox(height: 10),
                         Divider(
                           height: 1,
-                          color: Colors.white.withValues(alpha: 0.1),
+                          color: _sepiaColor.withValues(alpha: 0.16),
                         ),
                         const SizedBox(height: 10),
                         Row(
@@ -473,43 +816,44 @@ class ArtifactEditorialBody extends StatelessWidget {
                             const Text(
                               'TEMPO',
                               style: TextStyle(
-                                color: Color(0xFFD0C8C0),
+                                color: _sepiaColor,
                                 fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: 1.0,
                               ),
                             ),
                             const Spacer(),
                             _ChoiceStrip<PlaybackTempo>(
                               items: PlaybackTempo.values,
-                              selected: selectedTempo,
-                              labelBuilder: (t) => '${t.label} (${t.intervalMs}ms)',
-                              onSelected: onChangeTempo,
+                              selected: widget.selectedTempo,
+                              labelBuilder: (t) =>
+                                  '${t.label} (${t.intervalMs}ms)',
+                              onSelected: widget.onChangeTempo,
                             ),
                           ],
                         ),
-                        if (onPickCamera != null && onPickGallery != null) ...[
+                        if (widget.onPickCamera != null &&
+                            widget.onPickGallery != null) ...[
                           const SizedBox(height: 12),
                           Divider(
                             height: 1,
-                            color: Colors.white.withValues(alpha: 0.1),
+                            color: _sepiaColor.withValues(alpha: 0.16),
                           ),
                           const SizedBox(height: 12),
                           Row(
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  onPressed: onPickCamera,
+                                  onPressed: widget.onPickCamera,
                                   icon: const Icon(
                                     Icons.camera_alt_outlined,
                                     size: 16,
                                   ),
-                                  label: const Text('Ambil Foto'),
+                                  label: const Text('Take Photo'),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.white,
+                                    foregroundColor: _inkColor,
                                     side: BorderSide(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.2),
+                                      color: _sepiaColor.withValues(alpha: 0.35),
                                     ),
                                   ),
                                 ),
@@ -517,17 +861,16 @@ class ArtifactEditorialBody extends StatelessWidget {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  onPressed: onPickGallery,
+                                  onPressed: widget.onPickGallery,
                                   icon: const Icon(
                                     Icons.photo_library_outlined,
                                     size: 16,
                                   ),
-                                  label: const Text('Pilih Galeri'),
+                                  label: const Text('Gallery'),
                                   style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.white,
+                                    foregroundColor: _inkColor,
                                     side: BorderSide(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.2),
+                                      color: _sepiaColor.withValues(alpha: 0.35),
                                     ),
                                   ),
                                 ),
@@ -565,7 +908,7 @@ class _SpectrumHeroArt extends StatelessWidget {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  note.dominantColor.withValues(alpha: 0.9),
+                  note.dominantColor.withValues(alpha: 0.92),
                   note.dominantColor.withValues(alpha: 0.45),
                 ],
               ),
@@ -626,21 +969,23 @@ class _ChoiceStrip<T> extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
               color: active
-                  ? Colors.white
-                  : Colors.white.withValues(alpha: 0.06),
+                  ? const Color(0xFF1E1813)
+                  : const Color(0xFFEADBC3).withValues(alpha: 0.7),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: active
-                    ? Colors.white
-                    : Colors.white.withValues(alpha: 0.14),
+                    ? const Color(0xFF1E1813)
+                    : const Color(0xFF6D5236).withValues(alpha: 0.28),
               ),
             ),
             child: Text(
               labelBuilder(item),
               style: TextStyle(
-                color: active ? Colors.black : Colors.white70,
+                color: active
+                    ? const Color(0xFFF6EDE0)
+                    : const Color(0xFF1E1813),
                 fontSize: 11,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
           ),

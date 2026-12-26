@@ -7,8 +7,7 @@ import '../services/audio_engine_service.dart';
 import '../widgets/glass_panel.dart';
 import 'artifact_detail_screen.dart';
 
-/// Halaman kedua: Arsip Komunitas dengan daftar koleksi, buka cerita editorial,
-/// dan fitur Mix / Layer 2 artefak.
+/// Second tab: Community Archive in antique parchment style with Mix / Layer support.
 class ArchiveScreen extends StatefulWidget {
   const ArchiveScreen({
     super.key,
@@ -24,6 +23,9 @@ class ArchiveScreen extends StatefulWidget {
 }
 
 class _ArchiveScreenState extends State<ArchiveScreen> {
+  static const Color _inkColor = Color(0xFF1E1813);
+  static const Color _sepiaColor = Color(0xFF6D5236);
+
   String? _playingSingleId;
   bool _isPlayingMix = false;
   int _stepIndex = 0;
@@ -76,7 +78,11 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   Future<void> _playSingleStep(ArtifactItem item) async {
     if (item.notes.isEmpty) return;
     final note = item.notes[_stepIndex % item.notes.length];
-    await widget.audioEngine.playArtifactNote(note, channel: 0);
+    await widget.audioEngine.playArtifactNote(
+      note,
+      instrument: item.instrument,
+      channel: 0,
+    );
   }
 
   Future<void> _toggleMixPlay(List<ArtifactItem> selectedItems) async {
@@ -108,11 +114,19 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   Future<void> _playMixStep(ArtifactItem first, ArtifactItem second) async {
     if (first.notes.isNotEmpty) {
       final n1 = first.notes[_stepIndex % first.notes.length];
-      await widget.audioEngine.playArtifactNote(n1, channel: 0);
+      await widget.audioEngine.playArtifactNote(
+        n1,
+        instrument: first.instrument,
+        channel: 0,
+      );
     }
     if (second.notes.isNotEmpty) {
       final n2 = second.notes[_stepIndex % second.notes.length];
-      await widget.audioEngine.playArtifactNote(n2, channel: 1);
+      await widget.audioEngine.playArtifactNote(
+        n2,
+        instrument: second.instrument,
+        channel: 1,
+      );
     }
   }
 
@@ -148,19 +162,19 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Arsip Komunitas',
+                          'Historical Archive',
                           style: TextStyle(
-                            color: Colors.white,
+                            color: _inkColor,
                             fontSize: 22,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.w800,
                             letterSpacing: -0.3,
                           ),
                         ),
                         SizedBox(height: 2),
                         Text(
-                          'Ketuk kartu untuk baca cerita, atau centang 2 untuk Mix',
+                          'Tap a card to read history, or check 2 to Mix instruments',
                           style: TextStyle(
-                            color: Color(0xFF8E8E93),
+                            color: _sepiaColor,
                             fontSize: 12,
                           ),
                         ),
@@ -168,16 +182,16 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                     ),
                     const Spacer(),
                     Text(
-                      '${items.length} item',
+                      '${items.length} items',
                       style: const TextStyle(
-                        color: Colors.white54,
+                        color: _sepiaColor,
                         fontSize: 12,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ],
                 ),
               ),
-
               if (mixItems.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
@@ -190,7 +204,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                       children: [
                         const Icon(
                           Icons.layers_rounded,
-                          color: Colors.white,
+                          color: _inkColor,
                           size: 18,
                         ),
                         const SizedBox(width: 10),
@@ -198,13 +212,13 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                           child: Text(
                             mixItems.length == 2
                                 ? 'Mix: ${mixItems[0].name} + ${mixItems[1].name}'
-                                : 'Pilih 1 artefak lagi untuk Mix (${mixItems.length}/2)',
+                                : 'Select 1 more artifact to Mix (${mixItems.length}/2)',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              color: Colors.white,
+                              color: _inkColor,
                               fontSize: 12,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -213,8 +227,8 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                           ElevatedButton(
                             onPressed: () => _toggleMixPlay(mixItems),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: Colors.black,
+                              backgroundColor: _inkColor,
+                              foregroundColor: const Color(0xFFF6EDE0),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                                 vertical: 8,
@@ -241,7 +255,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                             child: const Text(
                               'Reset',
                               style: TextStyle(
-                                color: Colors.white54,
+                                color: _sepiaColor,
                                 fontSize: 12,
                               ),
                             ),
@@ -250,7 +264,6 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                     ),
                   ),
                 ),
-
               Expanded(
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
@@ -303,10 +316,13 @@ class _ArtifactCard extends StatelessWidget {
   final VoidCallback onToggleMix;
   final VoidCallback onTogglePreview;
 
+  static const Color _inkColor = Color(0xFF1E1813);
+  static const Color _sepiaColor = Color(0xFF6D5236);
+
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF161616),
+      color: const Color(0xFFEADBC3),
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onOpenDetail,
@@ -317,8 +333,8 @@ class _ArtifactCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
               color: isCheckedForMix
-                  ? Colors.white.withValues(alpha: 0.45)
-                  : Colors.white.withValues(alpha: 0.08),
+                  ? _inkColor
+                  : _sepiaColor.withValues(alpha: 0.25),
             ),
           ),
           child: Row(
@@ -326,9 +342,9 @@ class _ArtifactCard extends StatelessWidget {
               Checkbox(
                 value: isCheckedForMix,
                 onChanged: (_) => onToggleMix(),
-                activeColor: Colors.white,
-                checkColor: Colors.black,
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
+                activeColor: _inkColor,
+                checkColor: const Color(0xFFF6EDE0),
+                side: BorderSide(color: _sepiaColor.withValues(alpha: 0.5)),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(5),
                 ),
@@ -350,13 +366,13 @@ class _ArtifactCard extends StatelessWidget {
                               end: Alignment.bottomRight,
                               colors: [
                                 item.accentColor,
-                                item.editorial.backdropColor,
+                                item.accentColor.withValues(alpha: 0.45),
                               ],
                             ),
                           ),
                           child: const Icon(
                             Icons.auto_awesome_mosaic_outlined,
-                            color: Colors.white70,
+                            color: Color(0xFFF7EFE2),
                             size: 22,
                           ),
                         ),
@@ -372,9 +388,9 @@ class _ArtifactCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        color: Colors.white,
+                        color: _inkColor,
                         fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -383,7 +399,7 @@ class _ArtifactCard extends StatelessWidget {
                       runSpacing: 4,
                       children: [
                         _TagChip(label: item.category),
-                        _TagChip(label: item.scale.shortLabel),
+                        _TagChip(label: item.instrument.label),
                       ],
                     ),
                   ],
@@ -395,9 +411,10 @@ class _ArtifactCard extends StatelessWidget {
                 tooltip: 'Play Preview',
                 style: IconButton.styleFrom(
                   backgroundColor: isPlaying
-                      ? Colors.white
-                      : Colors.white.withValues(alpha: 0.08),
-                  foregroundColor: isPlaying ? Colors.black : Colors.white,
+                      ? _inkColor
+                      : _sepiaColor.withValues(alpha: 0.16),
+                  foregroundColor:
+                      isPlaying ? const Color(0xFFF6EDE0) : _inkColor,
                 ),
                 icon: Icon(
                   isPlaying ? Icons.stop_rounded : Icons.play_arrow_rounded,
@@ -421,14 +438,15 @@ class _TagChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
+        color: const Color(0xFFF7EFE2).withValues(alpha: 0.75),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         label,
         style: const TextStyle(
-          color: Color(0xFFB0B0B0),
-          fontSize: 11,
+          color: Color(0xFF6D5236),
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

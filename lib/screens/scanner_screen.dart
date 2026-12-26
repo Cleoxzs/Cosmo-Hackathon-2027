@@ -3,16 +3,18 @@ import 'dart:io';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/artifact_editorial.dart';
+import '../models/artifact_instrument.dart';
 import '../models/artifact_item.dart';
 import '../models/artifact_note.dart';
 import '../services/archive_store.dart';
 import '../services/audio_engine_service.dart';
+import '../services/history_lookup_service.dart';
 import '../services/sonification_service.dart';
 import '../widgets/artifact_editorial_body.dart';
 import '../widgets/glass_panel.dart';
 
-/// Halaman utama mobile (Android & iOS): memotret/memilih artefak, langsung memutar
-/// musik pentatonik, dan menampilkan informasi editorial untuk dibaca sambil mendengarkan.
+/// Main mobile screen (Android & iOS): capture/upload an artifact, listen to
+/// real SoundFont instruments, and read English historical context.
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({
     super.key,
@@ -30,12 +32,20 @@ class ScannerScreen extends StatefulWidget {
 class _ScannerScreenState extends State<ScannerScreen> {
   final ImagePicker _picker = ImagePicker();
   final SonificationService _sonification = SonificationService();
+  final HistoryLookupService _historyService = HistoryLookupService();
+
+  static const Color _inkColor = Color(0xFF1E1813);
+  static const Color _sepiaColor = Color(0xFF6D5236);
 
   String? _imagePath;
   List<ArtifactNote> _notes = [];
   ArtifactEditorialInfo? _editorial;
   PentatonicScale _selectedScale = PentatonicScale.cMajor;
   PlaybackTempo _selectedTempo = PlaybackTempo.medium;
+  ArtifactInstrument _selectedInstrument = ArtifactInstrument.feltPiano;
+
+  HistoricalRecord? _historyRecord;
+  bool _isLoadingHistory = false;
 
   bool _isAnalyzing = false;
   bool _isPlaying = false;
@@ -62,6 +72,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
         _isAnalyzing = true;
         _imagePath = picked.path;
         _activeStep = -1;
+        _historyRecord = HistoricalRecord.notKnown();
       });
 
       final bytes = await File(picked.path).readAsBytes();
@@ -71,23 +82,23 @@ class _ScannerScreenState extends State<ScannerScreen> {
       setState(() {
         _notes = result.notes;
         _selectedScale = result.detectedScale;
+        _selectedInstrument = result.suggestedInstrument;
         _editorial = result.editorial;
         _activeStep = 0;
         _isAnalyzing = false;
       });
 
-      // Otomatis putar musik agar user langsung mendengarkan sambil membaca cerita.
       await _startPlayback();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isAnalyzing = false);
-      _showSnack('Gagal memproses gambar: $e');
+      _showSnack('Failed to process image: $e');
     }
   }
 
   Future<void> _loadDemoPattern() async {
     await _stopPlayback();
-    const baseColor = Color(0xFF9C5B34);
+    const baseColor = Color(0xFFB58C5A);
     final demoNotes = SonificationService.generateDummyNotes(
       scale: _selectedScale,
       baseColor: baseColor,
@@ -96,19 +107,33 @@ class _ScannerScreenState extends State<ScannerScreen> {
     final demoEditorial = SonificationService.buildEditorialFromNotes(
       notes: demoNotes,
       scale: _selectedScale,
-      avgR: 165,
-      avgG: 95,
-      avgB: 55,
-      avgBrightness: 132,
-      customHeadline: 'TERRACOTTA\nECHOES',
+      avgR: 185,
+      avgG: 145,
+      avgB: 95,
+      avgBrightness: 142,
+      customHeadline: 'NEFELA\nCHRONICLE',
     );
     setState(() {
       _imagePath = null;
       _notes = demoNotes;
+      _selectedInstrument = ArtifactInstrument.guzheng;
       _editorial = demoEditorial;
       _activeStep = 0;
+      _isLoadingHistory = true;
     });
+
     await _startPlayback();
+    await _searchHistory('Leonardo da Vinci');
+  }
+
+  Future<void> _searchHistory(String query) async {
+    setState(() => _isLoadingHistory = true);
+    final record = await _historyService.lookupHistory(query);
+    if (!mounted) return;
+    setState(() {
+      _historyRecord = record;
+      _isLoadingHistory = false;
+    });
   }
 
   void _changeScale(PentatonicScale newScale) {
@@ -129,9 +154,15 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
   }
 
+  Future<void> _changeInstrument(ArtifactInstrument instrument) async {
+    if (_selectedInstrument == instrument) return;
+    setState(() => _selectedInstrument = instrument);
+    await widget.audioEngine.selectInstrument(instrument, channel: 0);
+  }
+
   Future<void> _togglePlayStop() async {
     if (_notes.isEmpty) {
-      _showSnack('Pilih foto artefak atau muat contoh terlebih dahulu.');
+      _showSnack('Take a photo or load a sample first.');
       return;
     }
     if (_isPlaying) {
@@ -172,7 +203,11 @@ class _ScannerScreenState extends State<ScannerScreen> {
 
   Future<void> _playCurrentStep() async {
     if (_activeStep < 0 || _activeStep >= _notes.length) return;
-    await widget.audioEngine.playArtifactNote(_notes[_activeStep], channel: 0);
+    await widget.audioEngine.playArtifactNote(
+      _notes[_activeStep],
+      instrument: _selectedInstrument,
+      channel: 0,
+    );
   }
 
   Future<void> _stopPlayback({bool silent = false}) async {
@@ -186,11 +221,14 @@ class _ScannerScreenState extends State<ScannerScreen> {
 
   Future<void> _openSaveDialog() async {
     if (_notes.isEmpty || _editorial == null) {
-      _showSnack('Belum ada hasil pindai artefak untuk disimpan.');
+      _showSnack('No scanned artifact available to save.');
       return;
     }
 
-    final nameController = TextEditingController();
+    final initialName = _historyRecord != null && _historyRecord!.found
+        ? _historyRecord!.title
+        : '';
+    final nameController = TextEditingController(text: initialName);
     String selectedCategory = artifactCategories.first;
 
     final saved = await showDialog<bool>(
@@ -199,14 +237,14 @@ class _ScannerScreenState extends State<ScannerScreen> {
         return StatefulBuilder(
           builder: (context, setDialogState) {
             return AlertDialog(
-              backgroundColor: const Color(0xFF161616),
+              backgroundColor: const Color(0xFFF3E9D7),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(18),
-                side: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+                side: BorderSide(color: _sepiaColor.withValues(alpha: 0.3)),
               ),
               title: const Text(
-                'Simpan ke Arsip',
-                style: TextStyle(color: Colors.white, fontSize: 17),
+                'Save to Archive',
+                style: TextStyle(color: _inkColor, fontSize: 17),
               ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -214,27 +252,29 @@ class _ScannerScreenState extends State<ScannerScreen> {
                 children: [
                   TextField(
                     controller: nameController,
-                    style: const TextStyle(color: Colors.white),
+                    style: const TextStyle(color: _inkColor),
                     decoration: InputDecoration(
-                      hintText: 'Nama artefak (mis. Vas Tiongkok)',
-                      hintStyle:
-                          TextStyle(color: Colors.white.withValues(alpha: 0.35)),
+                      hintText: 'Artifact name (e.g. Mona Lisa)',
+                      hintStyle: TextStyle(
+                        color: _sepiaColor.withValues(alpha: 0.6),
+                      ),
                       filled: true,
-                      fillColor: const Color(0xFF0D0D0D),
+                      fillColor: const Color(0xFFFDF8F0),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                         borderSide: BorderSide(
-                          color: Colors.white.withValues(alpha: 0.15),
+                          color: _sepiaColor.withValues(alpha: 0.3),
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(height: 14),
-                  Text(
-                    'Kategori',
+                  const Text(
+                    'Category',
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.7),
+                      color: _sepiaColor,
                       fontSize: 12,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -249,10 +289,12 @@ class _ScannerScreenState extends State<ScannerScreen> {
                         onSelected: (_) {
                           setDialogState(() => selectedCategory = cat);
                         },
-                        selectedColor: Colors.white,
-                        backgroundColor: const Color(0xFF0D0D0D),
+                        selectedColor: _inkColor,
+                        backgroundColor: const Color(0xFFEADBC3),
                         labelStyle: TextStyle(
-                          color: active ? Colors.black : Colors.white70,
+                          color: active
+                              ? const Color(0xFFF6EDE0)
+                              : _inkColor,
                           fontSize: 12,
                         ),
                       );
@@ -264,20 +306,20 @@ class _ScannerScreenState extends State<ScannerScreen> {
                 TextButton(
                   onPressed: () => Navigator.pop(context, false),
                   child: const Text(
-                    'Batal',
-                    style: TextStyle(color: Colors.white54),
+                    'Cancel',
+                    style: TextStyle(color: _sepiaColor),
                   ),
                 ),
                 ElevatedButton(
                   onPressed: () => Navigator.pop(context, true),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.black,
+                    backgroundColor: _inkColor,
+                    foregroundColor: const Color(0xFFF6EDE0),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
                   ),
-                  child: const Text('Simpan'),
+                  child: const Text('Save'),
                 ),
               ],
             );
@@ -290,17 +332,19 @@ class _ScannerScreenState extends State<ScannerScreen> {
       final rawName = nameController.text.trim();
       final item = ArtifactItem(
         id: 'art-${DateTime.now().millisecondsSinceEpoch}',
-        name: rawName.isEmpty ? 'Artefak Koleksi' : rawName,
+        name: rawName.isEmpty ? 'Collected Artifact' : rawName,
         category: selectedCategory,
         imagePath: _imagePath,
         accentColor: _notes.first.dominantColor,
         scale: _selectedScale,
+        instrument: _selectedInstrument,
         notes: List<ArtifactNote>.from(_notes),
         editorial: _editorial!,
+        history: _historyRecord,
         createdAt: DateTime.now(),
       );
       widget.archiveStore.addArtifact(item);
-      _showSnack('"${item.name}" disimpan ke Arsip Komunitas.');
+      _showSnack('"${item.name}" saved to Community Archive.');
     }
   }
 
@@ -309,7 +353,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
-        backgroundColor: const Color(0xFF222222),
+        backgroundColor: _inkColor,
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -319,16 +363,16 @@ class _ScannerScreenState extends State<ScannerScreen> {
   Widget build(BuildContext context) {
     if (_isAnalyzing) {
       return const ColoredBox(
-        color: Color(0xFF0D0D0D),
+        color: Color(0xFFF3E9D7),
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+              CircularProgressIndicator(color: _inkColor, strokeWidth: 2),
               SizedBox(height: 14),
               Text(
-                'Menyusun melodi & cerita artefak...',
-                style: TextStyle(color: Color(0xFFD0D0D0), fontSize: 13),
+                'Composing soundtrack & reading artifact...',
+                style: TextStyle(color: _inkColor, fontSize: 13),
               ),
             ],
           ),
@@ -336,12 +380,9 @@ class _ScannerScreenState extends State<ScannerScreen> {
       );
     }
 
-    // Jika belum ada foto/contoh yang dipindai, tampilkan layar awal mobile-first.
     if (_notes.isEmpty || _editorial == null) {
       return _InitialCaptureView(
-        audioEngineStatus: widget.audioEngine.isUsingFallback
-            ? 'Synth Mode'
-            : 'MIDI .sf2',
+        audioEngineStatus: widget.audioEngine.engineStatusLabel,
         onCamera: () => _pickImage(ImageSource.camera),
         onGallery: () => _pickImage(ImageSource.gallery),
         onDemo: _loadDemoPattern,
@@ -353,7 +394,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
             ? _notes[_activeStep]
             : null;
 
-    // Setelah foto dipindai, tampilkan halaman editorial penuh + musik live.
     return Stack(
       children: [
         ArtifactEditorialBody(
@@ -364,15 +404,18 @@ class _ScannerScreenState extends State<ScannerScreen> {
           isPlaying: _isPlaying,
           selectedScale: _selectedScale,
           selectedTempo: _selectedTempo,
+          selectedInstrument: _selectedInstrument,
+          historyRecord: _historyRecord,
+          isLoadingHistory: _isLoadingHistory,
           onTogglePlay: _togglePlayStop,
           onChangeScale: _changeScale,
           onChangeTempo: _changeTempo,
+          onChangeInstrument: _changeInstrument,
+          onSearchHistory: _searchHistory,
           onSave: _openSaveDialog,
           onPickCamera: () => _pickImage(ImageSource.camera),
           onPickGallery: () => _pickImage(ImageSource.gallery),
         ),
-
-        // Mini-player glassmorphism melayang di bawah agar kontrol tetap mudah dijangkau saat membaca.
         Positioned(
           left: 14,
           right: 14,
@@ -382,7 +425,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
             child: GlassPanel(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               borderRadius: 16,
-              opacity: 0.18,
+              opacity: 0.88,
               child: Row(
                 children: [
                   Container(
@@ -390,9 +433,9 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     height: 12,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: currentNote?.dominantColor ?? Colors.white54,
+                      color: currentNote?.dominantColor ?? _sepiaColor,
                       border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.6),
+                        color: _inkColor.withValues(alpha: 0.5),
                       ),
                     ),
                   ),
@@ -400,35 +443,35 @@ class _ScannerScreenState extends State<ScannerScreen> {
                   Expanded(
                     child: Text(
                       _activeStep >= 0
-                          ? 'Step ${(_activeStep + 1).toString().padLeft(2, '0')}/${_notes.length} · ${currentNote?.displayLabel ?? '—'}'
-                          : 'Siap diputar',
+                          ? '${_selectedInstrument.label} · ${currentNote?.displayLabel ?? '—'}'
+                          : 'Ready to play',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        color: Colors.white,
+                        color: _inkColor,
                         fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w600,
                         fontFeatures: [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),
                   IconButton(
                     onPressed: () => _pickImage(ImageSource.camera),
-                    tooltip: 'Foto Baru',
+                    tooltip: 'New Photo',
                     icon: const Icon(
                       Icons.camera_alt_outlined,
-                      color: Colors.white70,
+                      color: _sepiaColor,
                       size: 20,
                     ),
                   ),
                   IconButton(
                     onPressed: _togglePlayStop,
-                    tooltip: _isPlaying ? 'Stop' : 'Play',
+                    tooltip: _isPlaying ? 'Pause' : 'Play',
                     icon: Icon(
                       _isPlaying
                           ? Icons.pause_circle_filled
                           : Icons.play_circle_filled,
-                      color: Colors.white,
+                      color: _inkColor,
                       size: 30,
                     ),
                   ),
@@ -465,14 +508,28 @@ class _InitialCaptureView extends StatelessWidget {
           children: [
             Row(
               children: [
-                const Text(
-                  'ArtifactTone',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.3,
-                  ),
+                const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'ArtifactTone',
+                      style: TextStyle(
+                        color: Color(0xFF1E1813),
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    Text(
+                      'HISTORY THROUGH THE TIME',
+                      style: TextStyle(
+                        color: Color(0xFF6D5236),
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.6,
+                      ),
+                    ),
+                  ],
                 ),
                 const Spacer(),
                 GlassPanel(
@@ -481,7 +538,11 @@ class _InitialCaptureView extends StatelessWidget {
                   borderRadius: 20,
                   child: Text(
                     audioEngineStatus,
-                    style: const TextStyle(color: Colors.white70, fontSize: 11),
+                    style: const TextStyle(
+                      color: Color(0xFF1E1813),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -490,36 +551,36 @@ class _InitialCaptureView extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(26),
               decoration: BoxDecoration(
-                color: const Color(0xFF161616),
+                color: const Color(0xFFEADBC3),
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.1),
+                  color: const Color(0xFF6D5236).withValues(alpha: 0.28),
                 ),
               ),
               child: Column(
                 children: [
-                  Icon(
-                    Icons.auto_awesome_outlined,
+                  const Icon(
+                    Icons.account_balance_outlined,
                     size: 44,
-                    color: Colors.white.withValues(alpha: 0.75),
+                    color: Color(0xFF6D5236),
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'Potret Artefak.\nDengarkan Ceritanya.',
+                    'Capture History.\nHear Its Era.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      height: 1.2,
-                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1E1813),
+                      fontSize: 26,
+                      height: 1.18,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Unggah atau foto benda koleksi Anda untuk menciptakan musik ambient pentatonik sekaligus membaca profil visualnya.',
+                    'Photograph an artifact, painting, or monument to hear real historical instruments while exploring its English chronicle.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.58),
+                      color: const Color(0xFF1E1813).withValues(alpha: 0.72),
                       fontSize: 13,
                       height: 1.5,
                     ),
@@ -530,10 +591,10 @@ class _InitialCaptureView extends StatelessWidget {
                     child: ElevatedButton.icon(
                       onPressed: onCamera,
                       icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('Ambil Foto Artefak'),
+                      label: const Text('Take Photo'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: Colors.black,
+                        backgroundColor: const Color(0xFF1E1813),
+                        foregroundColor: const Color(0xFFF6EDE0),
                         padding: const EdgeInsets.symmetric(vertical: 15),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -547,11 +608,12 @@ class _InitialCaptureView extends StatelessWidget {
                     child: OutlinedButton.icon(
                       onPressed: onGallery,
                       icon: const Icon(Icons.photo_library_outlined),
-                      label: const Text('Pilih dari Galeri'),
+                      label: const Text('Choose from Gallery'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
+                        foregroundColor: const Color(0xFF1E1813),
                         side: BorderSide(
-                          color: Colors.white.withValues(alpha: 0.2),
+                          color:
+                              const Color(0xFF6D5236).withValues(alpha: 0.45),
                         ),
                         padding: const EdgeInsets.symmetric(vertical: 15),
                         shape: RoundedRectangleBorder(
@@ -563,11 +625,12 @@ class _InitialCaptureView extends StatelessWidget {
                   const SizedBox(height: 14),
                   TextButton(
                     onPressed: onDemo,
-                    child: Text(
-                      'Coba Contoh Editorial (Demo)',
+                    child: const Text(
+                      'Try Editorial Sample (Demo)',
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.65),
+                        color: Color(0xFF6D5236),
                         fontSize: 12,
+                        fontWeight: FontWeight.w600,
                         decoration: TextDecoration.underline,
                       ),
                     ),
