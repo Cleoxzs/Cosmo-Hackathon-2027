@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'artifact_editorial.dart';
 import 'artifact_note.dart';
 
 /// Kategori artefak/koleksi yang didukung di Arsip Komunitas.
@@ -19,6 +20,7 @@ class ArtifactItem {
     required this.accentColor,
     required this.scale,
     required this.notes,
+    required this.editorial,
     required this.createdAt,
   });
 
@@ -29,5 +31,6 @@ class ArtifactItem {
   final Color accentColor;
   final PentatonicScale scale;
   final List<ArtifactNote> notes;
+  final ArtifactEditorialInfo editorial;
   final DateTime createdAt;
 }

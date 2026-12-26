@@ -5,8 +5,10 @@ import '../models/artifact_item.dart';
 import '../services/archive_store.dart';
 import '../services/audio_engine_service.dart';
 import '../widgets/glass_panel.dart';
+import 'artifact_detail_screen.dart';
 
-/// Halaman kedua: Arsip Komunitas dengan daftar koleksi & fitur Mix / Layer 2 artefak.
+/// Halaman kedua: Arsip Komunitas dengan daftar koleksi, buka cerita editorial,
+/// dan fitur Mix / Layer 2 artefak.
 class ArchiveScreen extends StatefulWidget {
   const ArchiveScreen({
     super.key,
@@ -31,6 +33,19 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
   void dispose() {
     _stopAll(silent: true);
     super.dispose();
+  }
+
+  Future<void> _openDetail(ArtifactItem item) async {
+    await _stopAll();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ArtifactDetailScreen(
+          item: item,
+          audioEngine: widget.audioEngine,
+        ),
+      ),
+    );
   }
 
   Future<void> _togglePreview(ArtifactItem item) async {
@@ -143,7 +158,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                         ),
                         SizedBox(height: 2),
                         Text(
-                          'Centang 2 artefak untuk Mix / Layer soundscape',
+                          'Ketuk kartu untuk baca cerita, atau centang 2 untuk Mix',
                           style: TextStyle(
                             color: Color(0xFF8E8E93),
                             fontSize: 12,
@@ -163,7 +178,6 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                 ),
               ),
 
-              // Banner Mix / Layer ketika 1 atau 2 artefak dicentang.
               if (mixItems.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
@@ -237,7 +251,6 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                   ),
                 ),
 
-              // Daftar kartu koleksi.
               Expanded(
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
@@ -253,6 +266,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
                       item: item,
                       isPlaying: isPlayingThis,
                       isCheckedForMix: isChecked,
+                      onOpenDetail: () => _openDetail(item),
                       onToggleMix: () {
                         if (_isPlayingMix) {
                           _stopAll();
@@ -277,6 +291,7 @@ class _ArtifactCard extends StatelessWidget {
     required this.item,
     required this.isPlaying,
     required this.isCheckedForMix,
+    required this.onOpenDetail,
     required this.onToggleMix,
     required this.onTogglePreview,
   });
@@ -284,112 +299,113 @@ class _ArtifactCard extends StatelessWidget {
   final ArtifactItem item;
   final bool isPlaying;
   final bool isCheckedForMix;
+  final VoidCallback onOpenDetail;
   final VoidCallback onToggleMix;
   final VoidCallback onTogglePreview;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF161616),
+    return Material(
+      color: const Color(0xFF161616),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onOpenDetail,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isCheckedForMix
-              ? Colors.white.withValues(alpha: 0.45)
-              : Colors.white.withValues(alpha: 0.08),
-        ),
-      ),
-      child: Row(
-        children: [
-          // Checkbox untuk Mix / Layer.
-          Checkbox(
-            value: isCheckedForMix,
-            onChanged: (_) => onToggleMix(),
-            activeColor: Colors.white,
-            checkColor: Colors.black,
-            side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(5),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isCheckedForMix
+                  ? Colors.white.withValues(alpha: 0.45)
+                  : Colors.white.withValues(alpha: 0.08),
             ),
           ),
-
-          // Thumbnail artefak (foto atau spektrum warna).
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              width: 58,
-              height: 58,
-              child: item.imagePath != null
-                  ? Image.file(
-                      File(item.imagePath!),
-                      fit: BoxFit.cover,
-                    )
-                  : Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            item.accentColor,
-                            item.accentColor.withValues(alpha: 0.3),
-                          ],
+          child: Row(
+            children: [
+              Checkbox(
+                value: isCheckedForMix,
+                onChanged: (_) => onToggleMix(),
+                activeColor: Colors.white,
+                checkColor: Colors.black,
+                side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 58,
+                  height: 58,
+                  child: item.imagePath != null
+                      ? Image.file(
+                          File(item.imagePath!),
+                          fit: BoxFit.cover,
+                        )
+                      : Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                item.accentColor,
+                                item.editorial.backdropColor,
+                              ],
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.auto_awesome_mosaic_outlined,
+                            color: Colors.white70,
+                            size: 22,
+                          ),
                         ),
-                      ),
-                      child: const Icon(
-                        Icons.auto_awesome_mosaic_outlined,
-                        color: Colors.white70,
-                        size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-            ),
-          ),
-          const SizedBox(width: 12),
-
-          // Info nama, kategori, dan scale.
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    _TagChip(label: item.category),
-                    _TagChip(label: item.scale.shortLabel),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        _TagChip(label: item.category),
+                        _TagChip(label: item.scale.shortLabel),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: onTogglePreview,
+                tooltip: 'Play Preview',
+                style: IconButton.styleFrom(
+                  backgroundColor: isPlaying
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.08),
+                  foregroundColor: isPlaying ? Colors.black : Colors.white,
+                ),
+                icon: Icon(
+                  isPlaying ? Icons.stop_rounded : Icons.play_arrow_rounded,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-
-          // Tombol Play Preview.
-          IconButton(
-            onPressed: onTogglePreview,
-            tooltip: 'Play Preview',
-            style: IconButton.styleFrom(
-              backgroundColor: isPlaying
-                  ? Colors.white
-                  : Colors.white.withValues(alpha: 0.08),
-              foregroundColor: isPlaying ? Colors.black : Colors.white,
-            ),
-            icon: Icon(
-              isPlaying ? Icons.stop_rounded : Icons.play_arrow_rounded,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

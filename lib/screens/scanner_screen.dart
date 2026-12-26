@@ -1,16 +1,18 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import '../models/artifact_editorial.dart';
 import '../models/artifact_item.dart';
 import '../models/artifact_note.dart';
 import '../services/archive_store.dart';
 import '../services/audio_engine_service.dart';
 import '../services/sonification_service.dart';
+import '../widgets/artifact_editorial_body.dart';
 import '../widgets/glass_panel.dart';
-import '../widgets/scanner_preview.dart';
 
-/// Halaman utama: memotret/memilih gambar artefak dan memutarnya sebagai musik ambient.
+/// Halaman utama mobile (Android & iOS): memotret/memilih artefak, langsung memutar
+/// musik pentatonik, dan menampilkan informasi editorial untuk dibaca sambil mendengarkan.
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({
     super.key,
@@ -31,6 +33,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
 
   String? _imagePath;
   List<ArtifactNote> _notes = [];
+  ArtifactEditorialInfo? _editorial;
   PentatonicScale _selectedScale = PentatonicScale.cMajor;
   PlaybackTempo _selectedTempo = PlaybackTempo.medium;
 
@@ -68,9 +71,13 @@ class _ScannerScreenState extends State<ScannerScreen> {
       setState(() {
         _notes = result.notes;
         _selectedScale = result.detectedScale;
+        _editorial = result.editorial;
         _activeStep = 0;
         _isAnalyzing = false;
       });
+
+      // Otomatis putar musik agar user langsung mendengarkan sambil membaca cerita.
+      await _startPlayback();
     } catch (e) {
       if (!mounted) return;
       setState(() => _isAnalyzing = false);
@@ -78,18 +85,30 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
   }
 
-  void _loadDemoPattern() {
-    _stopPlayback();
+  Future<void> _loadDemoPattern() async {
+    await _stopPlayback();
+    const baseColor = Color(0xFF9C5B34);
     final demoNotes = SonificationService.generateDummyNotes(
       scale: _selectedScale,
-      baseColor: const Color(0xFF7D6B5D),
+      baseColor: baseColor,
       seed: DateTime.now().millisecond,
+    );
+    final demoEditorial = SonificationService.buildEditorialFromNotes(
+      notes: demoNotes,
+      scale: _selectedScale,
+      avgR: 165,
+      avgG: 95,
+      avgB: 55,
+      avgBrightness: 132,
+      customHeadline: 'TERRACOTTA\nECHOES',
     );
     setState(() {
       _imagePath = null;
       _notes = demoNotes;
+      _editorial = demoEditorial;
       _activeStep = 0;
     });
+    await _startPlayback();
   }
 
   void _changeScale(PentatonicScale newScale) {
@@ -166,7 +185,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
   }
 
   Future<void> _openSaveDialog() async {
-    if (_notes.isEmpty) {
+    if (_notes.isEmpty || _editorial == null) {
       _showSnack('Belum ada hasil pindai artefak untuk disimpan.');
       return;
     }
@@ -277,6 +296,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
         accentColor: _notes.first.dominantColor,
         scale: _selectedScale,
         notes: List<ArtifactNote>.from(_notes),
+        editorial: _editorial!,
         createdAt: DateTime.now(),
       );
       widget.archiveStore.addArtifact(item);
@@ -297,307 +317,266 @@ class _ScannerScreenState extends State<ScannerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_isAnalyzing) {
+      return const ColoredBox(
+        color: Color(0xFF0D0D0D),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+              SizedBox(height: 14),
+              Text(
+                'Menyusun melodi & cerita artefak...',
+                style: TextStyle(color: Color(0xFFD0D0D0), fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // Jika belum ada foto/contoh yang dipindai, tampilkan layar awal mobile-first.
+    if (_notes.isEmpty || _editorial == null) {
+      return _InitialCaptureView(
+        audioEngineStatus: widget.audioEngine.isUsingFallback
+            ? 'Synth Mode'
+            : 'MIDI .sf2',
+        onCamera: () => _pickImage(ImageSource.camera),
+        onGallery: () => _pickImage(ImageSource.gallery),
+        onDemo: _loadDemoPattern,
+      );
+    }
+
+    final currentNote =
+        _activeStep >= 0 && _activeStep < _notes.length
+            ? _notes[_activeStep]
+            : null;
+
+    // Setelah foto dipindai, tampilkan halaman editorial penuh + musik live.
+    return Stack(
+      children: [
+        ArtifactEditorialBody(
+          imagePath: _imagePath,
+          notes: _notes,
+          editorial: _editorial!,
+          activeStep: _activeStep,
+          isPlaying: _isPlaying,
+          selectedScale: _selectedScale,
+          selectedTempo: _selectedTempo,
+          onTogglePlay: _togglePlayStop,
+          onChangeScale: _changeScale,
+          onChangeTempo: _changeTempo,
+          onSave: _openSaveDialog,
+          onPickCamera: () => _pickImage(ImageSource.camera),
+          onPickGallery: () => _pickImage(ImageSource.gallery),
+        ),
+
+        // Mini-player glassmorphism melayang di bawah agar kontrol tetap mudah dijangkau saat membaca.
+        Positioned(
+          left: 14,
+          right: 14,
+          bottom: 12,
+          child: SafeArea(
+            top: false,
+            child: GlassPanel(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              borderRadius: 16,
+              opacity: 0.18,
+              child: Row(
+                children: [
+                  Container(
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: currentNote?.dominantColor ?? Colors.white54,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.6),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _activeStep >= 0
+                          ? 'Step ${(_activeStep + 1).toString().padLeft(2, '0')}/${_notes.length} · ${currentNote?.displayLabel ?? '—'}'
+                          : 'Siap diputar',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => _pickImage(ImageSource.camera),
+                    tooltip: 'Foto Baru',
+                    icon: const Icon(
+                      Icons.camera_alt_outlined,
+                      color: Colors.white70,
+                      size: 20,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: _togglePlayStop,
+                    tooltip: _isPlaying ? 'Stop' : 'Play',
+                    icon: Icon(
+                      _isPlaying
+                          ? Icons.pause_circle_filled
+                          : Icons.play_circle_filled,
+                      color: Colors.white,
+                      size: 30,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _InitialCaptureView extends StatelessWidget {
+  const _InitialCaptureView({
+    required this.audioEngineStatus,
+    required this.onCamera,
+    required this.onGallery,
+    required this.onDemo,
+  });
+
+  final String audioEngineStatus;
+  final VoidCallback onCamera;
+  final VoidCallback onGallery;
+  final VoidCallback onDemo;
+
+  @override
+  Widget build(BuildContext context) {
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 16, 22, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Header ringkas + status engine audio.
             Row(
               children: [
-                const Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'ArtifactTone',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Sonifikasi Visual Koleksi',
-                      style: TextStyle(
-                        color: Color(0xFF8E8E93),
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
+                const Text(
+                  'ArtifactTone',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.3,
+                  ),
                 ),
                 const Spacer(),
                 GlassPanel(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   borderRadius: 20,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        widget.audioEngine.isUsingFallback
-                            ? Icons.graphic_eq_rounded
-                            : Icons.music_note_rounded,
-                        size: 14,
-                        color: Colors.white70,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        widget.audioEngine.isUsingFallback
-                            ? 'Synth Mode'
-                            : 'MIDI .sf2',
-                        style: const TextStyle(
-                          color: Colors.white70,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    audioEngineStatus,
+                    style: const TextStyle(color: Colors.white70, fontSize: 11),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-
-            // Area Preview + Garis Scanner.
-            ScannerPreview(
-              imagePath: _imagePath,
-              notes: _notes,
-              activeStep: _activeStep,
-              isPlaying: _isPlaying,
-              tempoMs: _selectedTempo.intervalMs,
-              isAnalyzing: _isAnalyzing,
-              onLoadDemoPattern: _loadDemoPattern,
-            ),
-            const SizedBox(height: 14),
-
-            // Panel Kontrol Glassmorphism: Scale & Tempo.
-            GlassPanel(
-              padding: const EdgeInsets.all(14),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.all(26),
+              decoration: BoxDecoration(
+                color: const Color(0xFF161616),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.1),
+                ),
+              ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Text(
-                        'SCALE',
-                        style: TextStyle(
-                          color: Color(0xFF8E8E93),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.0,
+                  Icon(
+                    Icons.auto_awesome_outlined,
+                    size: 44,
+                    color: Colors.white.withValues(alpha: 0.75),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Potret Artefak.\nDengarkan Ceritanya.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 24,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Unggah atau foto benda koleksi Anda untuk menciptakan musik ambient pentatonik sekaligus membaca profil visualnya.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.58),
+                      fontSize: 13,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: onCamera,
+                      icon: const Icon(Icons.camera_alt_outlined),
+                      label: const Text('Ambil Foto Artefak'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      const Spacer(),
-                      _SegmentedRow<PentatonicScale>(
-                        items: PentatonicScale.values,
-                        selected: _selectedScale,
-                        labelBuilder: (s) => s.shortLabel,
-                        onSelected: _changeScale,
-                      ),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  Divider(
-                    height: 1,
-                    color: Colors.white.withValues(alpha: 0.08),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Text(
-                        'TEMPO',
-                        style: TextStyle(
-                          color: Color(0xFF8E8E93),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 1.0,
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: onGallery,
+                      icon: const Icon(Icons.photo_library_outlined),
+                      label: const Text('Pilih dari Galeri'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      const Spacer(),
-                      _SegmentedRow<PlaybackTempo>(
-                        items: PlaybackTempo.values,
-                        selected: _selectedTempo,
-                        labelBuilder: (t) => '${t.label} (${t.intervalMs}ms)',
-                        onSelected: _changeTempo,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextButton(
+                    onPressed: onDemo,
+                    child: Text(
+                      'Coba Contoh Editorial (Demo)',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.65),
+                        fontSize: 12,
+                        decoration: TextDecoration.underline,
                       ),
-                    ],
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 14),
-
-            // Tombol Ambil Foto & Pilih Galeri.
-            Row(
-              children: [
-                Expanded(
-                  child: _ActionButton(
-                    icon: Icons.camera_alt_outlined,
-                    label: 'Ambil Foto',
-                    onTap: () => _pickImage(ImageSource.camera),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _ActionButton(
-                    icon: Icons.photo_library_outlined,
-                    label: 'Pilih Galeri',
-                    onTap: () => _pickImage(ImageSource.gallery),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-
-            // Tombol Play / Stop & Simpan ke Arsip.
-            Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: ElevatedButton.icon(
-                    onPressed: _togglePlayStop,
-                    icon: Icon(
-                      _isPlaying
-                          ? Icons.stop_rounded
-                          : Icons.play_arrow_rounded,
-                    ),
-                    label: Text(_isPlaying ? 'Stop' : 'Play'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black,
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: OutlinedButton.icon(
-                    onPressed: _notes.isEmpty ? null : _openSaveDialog,
-                    icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-                    label: const Text('Simpan'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      disabledForegroundColor: Colors.white24,
-                      side: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.2),
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 15),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            const Spacer(),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SegmentedRow<T> extends StatelessWidget {
-  const _SegmentedRow({
-    required this.items,
-    required this.selected,
-    required this.labelBuilder,
-    required this.onSelected,
-  });
-
-  final List<T> items;
-  final T selected;
-  final String Function(T) labelBuilder;
-  final ValueChanged<T> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 6,
-      children: items.map((item) {
-        final isSelected = item == selected;
-        return GestureDetector(
-          onTap: () => onSelected(item),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? Colors.white
-                  : Colors.white.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: isSelected
-                    ? Colors.white
-                    : Colors.white.withValues(alpha: 0.1),
-              ),
-            ),
-            child: Text(
-              labelBuilder(item),
-              style: TextStyle(
-                color: isSelected ? Colors.black : Colors.white70,
-                fontSize: 11,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-              ),
-            ),
-          ),
-        );
-      }).toList(),
-    );
-  }
-}
-
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(0xFF161616),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 18, color: Colors.white70),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
