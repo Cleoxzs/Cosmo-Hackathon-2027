@@ -66,7 +66,9 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     });
 
     await _playSingleStep(item);
-    _timer = Timer.periodic(const Duration(milliseconds: 580), (_) async {
+    _timer = Timer.periodic(
+        const Duration(milliseconds: AudioEngineService.fixedSlowStepMs),
+        (_) async {
       if (!mounted || _playingSingleId != item.id) return;
       setState(() {
         _stepIndex = (_stepIndex + 1) % item.notes.length;
@@ -102,7 +104,9 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
     });
 
     await _playMixStep(selectedItems[0], selectedItems[1]);
-    _timer = Timer.periodic(const Duration(milliseconds: 620), (_) async {
+    _timer = Timer.periodic(
+        const Duration(milliseconds: AudioEngineService.fixedSlowStepMs),
+        (_) async {
       if (!mounted || !_isPlayingMix) return;
       setState(() {
         _stepIndex++;

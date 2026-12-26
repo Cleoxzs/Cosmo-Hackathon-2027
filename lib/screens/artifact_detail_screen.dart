@@ -10,7 +10,7 @@ import '../widgets/artifact_editorial_body.dart';
 import '../widgets/glass_panel.dart';
 
 /// Detail editorial page for reading an archived artifact's English history
-/// while listening to its real SoundFont instrument.
+/// while listening to its slow old-tone + reverb SoundFont soundtrack.
 class ArtifactDetailScreen extends StatefulWidget {
   const ArtifactDetailScreen({
     super.key,
@@ -27,17 +27,14 @@ class ArtifactDetailScreen extends StatefulWidget {
 
 class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
   final SonificationService _sonification = SonificationService();
-  final HistoryLookupService _historyService = HistoryLookupService();
 
   static const Color _inkColor = Color(0xFF1E1813);
 
   late List<ArtifactNote> _notes;
   late PentatonicScale _scale;
   late ArtifactInstrument _instrument;
-  PlaybackTempo _tempo = PlaybackTempo.medium;
+  late HistoricalRecord _history;
 
-  HistoricalRecord? _history;
-  bool _isLoadingHistory = false;
   bool _isPlaying = false;
   int _activeStep = 0;
   Timer? _timer;
@@ -58,16 +55,6 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
     super.dispose();
   }
 
-  Future<void> _searchHistory(String query) async {
-    setState(() => _isLoadingHistory = true);
-    final result = await _historyService.lookupHistory(query);
-    if (!mounted) return;
-    setState(() {
-      _history = result;
-      _isLoadingHistory = false;
-    });
-  }
-
   Future<void> _startPlayback() async {
     await widget.audioEngine.init();
     if (!mounted || _notes.isEmpty) return;
@@ -79,20 +66,20 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
       channel: 0,
       stepIndex: _activeStep,
     );
-    _restartTimer();
-  }
-
-  void _restartTimer() {
     _timer?.cancel();
-    _timer = Timer.periodic(Duration(milliseconds: _tempo.intervalMs), (_) async {
-      if (!mounted || !_isPlaying || _notes.isEmpty) return;
-      setState(() => _activeStep = (_activeStep + 1) % _notes.length);
-      await widget.audioEngine.playArtifactNote(
-        _notes[_activeStep],
-        instrument: _instrument,
-        channel: 0,
-      );
-    });
+    _timer = Timer.periodic(
+      const Duration(milliseconds: AudioEngineService.fixedSlowStepMs),
+      (_) async {
+        if (!mounted || !_isPlaying || _notes.isEmpty) return;
+        setState(() => _activeStep = (_activeStep + 1) % _notes.length);
+        await widget.audioEngine.playArtifactNote(
+          _notes[_activeStep],
+          instrument: _instrument,
+          channel: 0,
+          stepIndex: _activeStep,
+        );
+      },
+    );
   }
 
   Future<void> _stopPlayback({bool silent = false}) async {
@@ -122,10 +109,9 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
             activeStep: _activeStep,
             isPlaying: _isPlaying,
             selectedScale: _scale,
-            selectedTempo: _tempo,
             selectedInstrument: _instrument,
             historyRecord: _history,
-            isLoadingHistory: _isLoadingHistory,
+            isLoadingHistory: false,
             onTogglePlay: () {
               if (_isPlaying) {
                 _stopPlayback();
@@ -139,15 +125,10 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
                 _notes = _sonification.remapNotesForScale(_notes, newScale);
               });
             },
-            onChangeTempo: (newTempo) {
-              setState(() => _tempo = newTempo);
-              if (_isPlaying) _restartTimer();
-            },
             onChangeInstrument: (inst) async {
               setState(() => _instrument = inst);
               await widget.audioEngine.selectInstrument(inst, channel: 0);
             },
-            onSearchHistory: _searchHistory,
           ),
           SafeArea(
             child: Padding(
@@ -155,7 +136,8 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
               child: IconButton(
                 onPressed: () => Navigator.pop(context),
                 style: IconButton.styleFrom(
-                  backgroundColor: const Color(0xFFF7EFE2).withValues(alpha: 0.85),
+                  backgroundColor:
+                      const Color(0xFFF7EFE2).withValues(alpha: 0.85),
                   foregroundColor: _inkColor,
                 ),
                 icon: const Icon(Icons.arrow_back_rounded),

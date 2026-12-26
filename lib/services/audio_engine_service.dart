@@ -7,16 +7,21 @@ import 'package:sound_generator/waveTypes.dart';
 import '../models/artifact_instrument.dart';
 import '../models/artifact_note.dart';
 
-/// Expressive 3-layer SoundFont audio engine (Lead + Ambient Pad/Choir + Subtle Percussion)
-/// inspired by multi-stem arrangement principles.
+/// Slow, warm "Old-Tone + Reverb" SoundFont audio engine:
+/// - Channel 0: Lead instrument in a warm mid-low register
+/// - Channel 3: Soft dual-tap reverb echo reflections (+190ms, +390ms)
+/// - Channel 1 & 2: Sustained Ambient Choir & Cello drone
+/// - Channel 9: Subtle Frame Drum pulse
 class AudioEngineService {
   static const String soundfontAssetPath = 'assets/soundfont.sf2';
+  static const int fixedSlowStepMs = 860;
 
   final MidiPro _midiPro = MidiPro();
   int? _sfId;
   bool _midiReady = false;
   bool _fallbackReady = false;
   bool _isInitialized = false;
+  int _playbackSession = 0;
 
   final Map<int, int> _channelPrograms = {};
   final Map<int, List<int>> _activeMidiNotes = {};
@@ -26,7 +31,7 @@ class AudioEngineService {
 
   String get engineStatusLabel {
     if (!_isInitialized) return 'Initializing audio...';
-    if (_midiReady) return 'Real SoundFont (.sf2)';
+    if (_midiReady) return 'Old-Tone SoundFont · Reverb';
     return 'Synth Fallback';
   }
 
@@ -41,15 +46,14 @@ class AudioEngineService {
         program: 0,
       );
       _sfId = sfId;
-      // Channel 0: Lead instrument
       await _midiPro.selectInstrument(sfId: sfId, channel: 0, program: 0);
-      // Channel 1: Warm Ambient Choir / String Pad
       await _midiPro.selectInstrument(sfId: sfId, channel: 1, program: 52);
-      // Channel 2: Deep Cello / Bass Drone
       await _midiPro.selectInstrument(sfId: sfId, channel: 2, program: 42);
+      await _midiPro.selectInstrument(sfId: sfId, channel: 3, program: 0);
       _channelPrograms[0] = 0;
       _channelPrograms[1] = 52;
       _channelPrograms[2] = 42;
+      _channelPrograms[3] = 0;
       _midiReady = true;
     } catch (e) {
       debugPrint(
@@ -65,7 +69,7 @@ class AudioEngineService {
     try {
       await SoundGenerator.init(44100);
       SoundGenerator.setWaveType(waveTypes.SINUSOIDAL);
-      SoundGenerator.setVolume(0.28);
+      SoundGenerator.setVolume(0.24);
       SoundGenerator.setCleanStart(true);
       _fallbackReady = true;
     } catch (e) {
@@ -91,12 +95,19 @@ class AudioEngineService {
       );
       _channelPrograms[channel] = instrument.program;
     }
+
+    // Mirror lead instrument onto reverb-tail channel 3.
+    if (channel == 0 && _channelPrograms[3] != instrument.program) {
+      await _midiPro.selectInstrument(
+        sfId: _sfId!,
+        channel: 3,
+        bank: 0,
+        program: instrument.program,
+      );
+      _channelPrograms[3] = instrument.program;
+    }
   }
 
-  /// Plays an expressive multi-layered step:
-  /// - Lead melody with gentle strummed grace-note if [note.chordNote] exists
-  /// - Sustained warm Choir/Cello pad every 4 steps (when [withAccompaniment] is true)
-  /// - Soft historical drum pulse on downbeats (when [withAccompaniment] is true)
   Future<void> playArtifactNote(
     ArtifactNote note, {
     ArtifactInstrument instrument = ArtifactInstrument.feltPiano,
@@ -108,6 +119,8 @@ class AudioEngineService {
       await init();
     }
 
+    final session = _playbackSession;
+
     if (_midiReady && _sfId != null) {
       if (instrument.isPercussion && instrument.drumKeys.isNotEmpty) {
         await _stopChannelNotes(9);
@@ -118,7 +131,7 @@ class AudioEngineService {
         await _midiPro.playNote(
           channel: 9,
           key: drumKey,
-          velocity: note.velocity,
+          velocity: min(80, note.velocity),
           sfId: _sfId!,
         );
         _activeMidiNotes[9] = [drumKey];
@@ -128,68 +141,82 @@ class AudioEngineService {
       await selectInstrument(instrument, channel: channel);
       await _stopChannelNotes(channel);
 
+      // Warm "old-tone" register (-5 semitones) & gentle vintage velocity (42-82).
+      final warmLeadKey = (note.midiNote - 5).clamp(40, 76);
+      final warmVel = (42 + ((note.velocity - 50) / 60.0) * 40).round().clamp(
+            42,
+            82,
+          );
       final played = <int>[];
 
-      // Expressive strum/arpeggio: play warm chordNote slightly before lead melody.
       if (note.chordNote != null) {
-        final chordVel = max(36, (note.velocity * 0.68).round());
+        final warmChordKey = (note.chordNote! - 5).clamp(36, 72);
+        final chordVel = max(32, (warmVel * 0.65).round());
         await _midiPro.playNote(
           channel: channel,
-          key: note.chordNote!,
+          key: warmChordKey,
           velocity: chordVel,
           sfId: _sfId!,
         );
-        played.add(note.chordNote!);
-        await Future<void>.delayed(const Duration(milliseconds: 55));
+        played.add(warmChordKey);
+        await Future<void>.delayed(const Duration(milliseconds: 70));
+        if (session != _playbackSession) return;
       }
 
       await _midiPro.playNote(
         channel: channel,
-        key: note.midiNote,
-        velocity: note.velocity,
+        key: warmLeadKey,
+        velocity: warmVel,
         sfId: _sfId!,
       );
-      played.add(note.midiNote);
+      played.add(warmLeadKey);
       _activeMidiNotes[channel] = played;
 
-      // Accompaniment layers (only on primary channel 0 so Mix mode stays clean).
+      // Dual-tap reverb echo tail on channel 3 for spacious museum acoustics.
+      if (channel == 0) {
+        _scheduleReverbTail(
+          key: warmLeadKey,
+          baseVel: warmVel,
+          session: session,
+        );
+      }
+
       if (withAccompaniment && channel == 0) {
         if (stepIndex % 4 == 0) {
           await _stopChannelNotes(1);
           await _stopChannelNotes(2);
-          final rootKey = (note.midiNote - 12).clamp(36, 72);
-          final fifthKey = (rootKey + 7).clamp(43, 79);
+          final rootKey = (warmLeadKey - 12).clamp(36, 65);
+          final fifthKey = (rootKey + 7).clamp(43, 72);
 
           await _midiPro.playNote(
             channel: 1,
             key: fifthKey,
-            velocity: 42,
+            velocity: 38,
             sfId: _sfId!,
           );
           await _midiPro.playNote(
             channel: 2,
             key: rootKey,
-            velocity: 50,
+            velocity: 46,
             sfId: _sfId!,
           );
           _activeMidiNotes[1] = [fifthKey];
           _activeMidiNotes[2] = [rootKey];
         }
 
-        // Gentle frame-drum / percussion pulse on beats 0 and 8.
         if (stepIndex % 8 == 0) {
           await _midiPro.playNote(
             channel: 9,
-            key: 41, // Low floor / frame drum resonance
-            velocity: 44,
+            key: 41,
+            velocity: 38,
             sfId: _sfId!,
           );
           _activeMidiNotes[9] = [41];
         } else if (stepIndex % 8 == 4) {
           await _midiPro.playNote(
             channel: 9,
-            key: 64, // Soft low conga / hand drum
-            velocity: 36,
+            key: 64,
+            velocity: 32,
             sfId: _sfId!,
           );
           _activeMidiNotes[9] = [64];
@@ -199,12 +226,43 @@ class AudioEngineService {
     }
 
     if (_fallbackReady) {
-      final freq = _midiToFrequency(note.midiNote);
-      final vol = (note.velocity / 127.0 * 0.35).clamp(0.12, 0.38);
+      final warmKey = (note.midiNote - 5).clamp(40, 76);
+      final freq = _midiToFrequency(warmKey);
+      final vol = (note.velocity / 127.0 * 0.28).clamp(0.10, 0.30);
       SoundGenerator.setFrequency(freq);
       SoundGenerator.setVolume(vol);
       SoundGenerator.play();
     }
+  }
+
+  void _scheduleReverbTail({
+    required int key,
+    required int baseVel,
+    required int session,
+  }) {
+    unawaited(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 210));
+      if (session != _playbackSession || !_midiReady || _sfId == null) return;
+      await _stopChannelNotes(3);
+      final echo1Vel = max(18, (baseVel * 0.42).round());
+      await _midiPro.playNote(
+        channel: 3,
+        key: key,
+        velocity: echo1Vel,
+        sfId: _sfId!,
+      );
+      _activeMidiNotes[3] = [key];
+
+      await Future<void>.delayed(const Duration(milliseconds: 240));
+      if (session != _playbackSession || !_midiReady || _sfId == null) return;
+      final echo2Vel = max(12, (baseVel * 0.22).round());
+      await _midiPro.playNote(
+        channel: 3,
+        key: key,
+        velocity: echo2Vel,
+        sfId: _sfId!,
+      );
+    }());
   }
 
   Future<void> _stopChannelNotes(int channel) async {
@@ -220,6 +278,7 @@ class AudioEngineService {
   }
 
   Future<void> stopAll() async {
+    _playbackSession++;
     if (_midiReady && _sfId != null) {
       final channels = _activeMidiNotes.keys.toList();
       for (final ch in channels) {

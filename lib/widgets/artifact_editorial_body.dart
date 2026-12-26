@@ -3,13 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import '../models/artifact_editorial.dart';
 import '../models/artifact_instrument.dart';
 import '../models/artifact_note.dart';
+import '../services/audio_engine_service.dart';
 import '../services/history_lookup_service.dart';
 import 'glass_panel.dart';
 
 /// Editorial "History Through The Time" view:
-/// Warm antique parchment palette, live vertical scanner, 24 real instruments,
-/// and English Wikipedia historical lookup ("History not known" fallback).
-class ArtifactEditorialBody extends StatefulWidget {
+/// Fixed slow old-tone + reverb soundtrack, automatic English historical record,
+/// and 24 real SoundFont instruments.
+class ArtifactEditorialBody extends StatelessWidget {
   const ArtifactEditorialBody({
     super.key,
     required this.imagePath,
@@ -18,18 +19,16 @@ class ArtifactEditorialBody extends StatefulWidget {
     required this.activeStep,
     required this.isPlaying,
     required this.selectedScale,
-    required this.selectedTempo,
     required this.selectedInstrument,
     required this.historyRecord,
     required this.isLoadingHistory,
     required this.onTogglePlay,
     required this.onChangeScale,
-    required this.onChangeTempo,
     required this.onChangeInstrument,
-    required this.onSearchHistory,
     this.onSave,
     this.onPickCamera,
     this.onPickGallery,
+    this.onBackHome,
     this.trailingBottomPadding = 110,
   });
 
@@ -39,44 +38,20 @@ class ArtifactEditorialBody extends StatefulWidget {
   final int activeStep;
   final bool isPlaying;
   final PentatonicScale selectedScale;
-  final PlaybackTempo selectedTempo;
   final ArtifactInstrument selectedInstrument;
   final HistoricalRecord? historyRecord;
   final bool isLoadingHistory;
   final VoidCallback onTogglePlay;
   final ValueChanged<PentatonicScale> onChangeScale;
-  final ValueChanged<PlaybackTempo> onChangeTempo;
   final ValueChanged<ArtifactInstrument> onChangeInstrument;
-  final ValueChanged<String> onSearchHistory;
   final VoidCallback? onSave;
   final VoidCallback? onPickCamera;
   final VoidCallback? onPickGallery;
+  final VoidCallback? onBackHome;
   final double trailingBottomPadding;
-
-  @override
-  State<ArtifactEditorialBody> createState() => _ArtifactEditorialBodyState();
-}
-
-class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
-  final TextEditingController _historyQueryController = TextEditingController();
 
   static const Color _inkColor = Color(0xFF1E1813);
   static const Color _sepiaColor = Color(0xFF6D5236);
-
-  static const List<String> _quickHistoricalQueries = [
-    'Leonardo da Vinci',
-    'Mona Lisa',
-    'Great Wall of China',
-    'Terracotta Army',
-    'Ming dynasty',
-    'Majapahit',
-  ];
-
-  @override
-  void dispose() {
-    _historyQueryController.dispose();
-    super.dispose();
-  }
 
   void _openInstrumentPicker(BuildContext context) {
     showModalBottomSheet<void>(
@@ -125,7 +100,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                   ),
                   itemBuilder: (_, index) {
                     final inst = ArtifactInstrument.values[index];
-                    final selected = inst == widget.selectedInstrument;
+                    final selected = inst == selectedInstrument;
                     return ListTile(
                       dense: true,
                       selected: selected,
@@ -158,7 +133,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                           ? const Icon(Icons.check_circle, color: _inkColor)
                           : null,
                       onTap: () {
-                        widget.onChangeInstrument(inst);
+                        onChangeInstrument(inst);
                         Navigator.pop(ctx);
                       },
                     );
@@ -174,23 +149,21 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
 
   @override
   Widget build(BuildContext context) {
-    final notes = widget.notes;
-    final currentNote = notes.isNotEmpty &&
-            widget.activeStep >= 0 &&
-            widget.activeStep < notes.length
-        ? notes[widget.activeStep]
-        : null;
-    final history = widget.historyRecord ?? HistoricalRecord.notKnown();
+    final currentNote =
+        notes.isNotEmpty && activeStep >= 0 && activeStep < notes.length
+            ? notes[activeStep]
+            : null;
+    final history = historyRecord ?? HistoricalRecord.notKnown();
 
     return Container(
-      color: widget.editorial.backdropColor,
+      color: editorial.backdropColor,
       child: Stack(
         children: [
           Positioned(
             top: 320,
             left: -80,
             child: _AtmosphericGlow(
-              color: widget.editorial.glowColor.withValues(alpha: 0.16),
+              color: editorial.glowColor.withValues(alpha: 0.16),
               size: 280,
             ),
           ),
@@ -198,12 +171,12 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
             top: 680,
             right: -70,
             child: _AtmosphericGlow(
-              color: widget.editorial.glowColor.withValues(alpha: 0.14),
+              color: editorial.glowColor.withValues(alpha: 0.14),
               size: 300,
             ),
           ),
           SingleChildScrollView(
-            padding: EdgeInsets.only(bottom: widget.trailingBottomPadding),
+            padding: EdgeInsets.only(bottom: trailingBottomPadding),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -215,22 +188,21 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                       final width = constraints.maxWidth;
                       final stepCount = notes.isEmpty ? 16 : notes.length;
                       final stepWidth = width / stepCount;
-                      final scannerX = widget.activeStep >= 0
-                          ? (widget.activeStep * stepWidth) + (stepWidth / 2)
+                      final scannerX = activeStep >= 0
+                          ? (activeStep * stepWidth) + (stepWidth / 2)
                           : 0.0;
 
                       return Stack(
                         fit: StackFit.expand,
                         children: [
-                          if (widget.imagePath != null)
+                          if (imagePath != null)
                             Image.file(
-                              File(widget.imagePath!),
+                              File(imagePath!),
                               fit: BoxFit.cover,
                             )
                           else
                             _SpectrumHeroArt(notes: notes),
 
-                          // Misty parchment cloud fade into backdrop.
                           Container(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
@@ -240,20 +212,19 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                                 colors: [
                                   Colors.black.withValues(alpha: 0.32),
                                   Colors.transparent,
-                                  widget.editorial.backdropColor
+                                  editorial.backdropColor
                                       .withValues(alpha: 0.72),
-                                  widget.editorial.backdropColor,
+                                  editorial.backdropColor,
                                 ],
                               ),
                             ),
                           ),
 
-                          // Glowing vertical scanner line.
-                          if (notes.isNotEmpty && widget.activeStep >= 0)
+                          if (notes.isNotEmpty && activeStep >= 0)
                             AnimatedPositioned(
                               duration: Duration(
-                                milliseconds: widget.isPlaying
-                                    ? (widget.selectedTempo.intervalMs * 0.85)
+                                milliseconds: isPlaying
+                                    ? (AudioEngineService.fixedSlowStepMs * 0.85)
                                         .round()
                                     : 220,
                               ),
@@ -274,7 +245,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                                     ),
                                     BoxShadow(
                                       color: (currentNote?.dominantColor ??
-                                              widget.editorial.glowColor)
+                                              editorial.glowColor)
                                           .withValues(alpha: 0.55),
                                       blurRadius: 24,
                                       spreadRadius: 4,
@@ -284,7 +255,22 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                               ),
                             ),
 
-                          // Editorial headline inspired by "NEFELA — HISTORY THROUGH THE TIME".
+                          if (onBackHome != null)
+                            Positioned(
+                              top: MediaQuery.of(context).padding.top + 10,
+                              left: 14,
+                              child: IconButton(
+                                onPressed: onBackHome,
+                                tooltip: 'Back to Home',
+                                style: IconButton.styleFrom(
+                                  backgroundColor: const Color(0xFFF7EFE2)
+                                      .withValues(alpha: 0.85),
+                                  foregroundColor: _inkColor,
+                                ),
+                                icon: const Icon(Icons.home_outlined),
+                              ),
+                            ),
+
                           Positioned(
                             left: 22,
                             right: 22,
@@ -298,7 +284,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                                   ),
                                   decoration: BoxDecoration(
                                     color: const Color(0xFFF7EFE2)
-                                        .withValues(alpha: 0.85),
+                                        .withValues(alpha: 0.88),
                                     borderRadius: BorderRadius.circular(20),
                                     border: Border.all(
                                       color: _sepiaColor.withValues(alpha: 0.3),
@@ -318,9 +304,9 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                                       ),
                                       const SizedBox(width: 8),
                                       Text(
-                                        widget.isPlaying && currentNote != null
-                                            ? '${widget.selectedInstrument.label.toUpperCase()} · ${currentNote.displayLabel}'
-                                            : '${widget.selectedInstrument.label.toUpperCase()} · ${widget.selectedScale.shortLabel.toUpperCase()}',
+                                        isPlaying && currentNote != null
+                                            ? '${selectedInstrument.label.toUpperCase()} · OLD-TONE REVERB'
+                                            : '${selectedInstrument.label.toUpperCase()} · ${selectedScale.shortLabel.toUpperCase()}',
                                         style: const TextStyle(
                                           color: _inkColor,
                                           fontSize: 10,
@@ -333,12 +319,16 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  widget.editorial.headline,
+                                  history.found
+                                      ? history.title.toUpperCase()
+                                      : editorial.headline,
                                   textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: _inkColor,
-                                    fontSize: 36,
-                                    height: 0.96,
+                                    fontSize: 32,
+                                    height: 1.0,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: -0.6,
                                   ),
@@ -362,19 +352,18 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                   ),
                 ),
 
-                // 2. LEAD STATEMENT & PILL BUTTONS
+                // 2. LEAD STATEMENT & PILL CONTROLS
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(
                     children: [
                       Text(
-                        widget.editorial.leadStatement,
+                        editorial.leadStatement,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: _inkColor.withValues(alpha: 0.88),
-                          fontSize: 15.5,
+                          fontSize: 15,
                           height: 1.45,
-                          fontWeight: FontWeight.w400,
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -384,17 +373,15 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                         alignment: WrapAlignment.center,
                         children: [
                           ElevatedButton.icon(
-                            onPressed: widget.onTogglePlay,
+                            onPressed: onTogglePlay,
                             icon: Icon(
-                              widget.isPlaying
+                              isPlaying
                                   ? Icons.pause_rounded
                                   : Icons.play_arrow_rounded,
                               size: 18,
                             ),
                             label: Text(
-                              widget.isPlaying
-                                  ? 'PAUSE MUSIC'
-                                  : 'PLAY SOUNDTRACK',
+                              isPlaying ? 'PAUSE MUSIC' : 'PLAY SOUNDTRACK',
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -415,7 +402,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                             onPressed: () => _openInstrumentPicker(context),
                             icon: const Icon(Icons.piano_outlined, size: 16),
                             label: Text(
-                              widget.selectedInstrument.label,
+                              selectedInstrument.label,
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
@@ -433,9 +420,9 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                               shape: const StadiumBorder(),
                             ),
                           ),
-                          if (widget.onSave != null)
+                          if (onSave != null)
                             OutlinedButton.icon(
-                              onPressed: widget.onSave,
+                              onPressed: onSave,
                               icon: const Icon(
                                 Icons.bookmark_add_outlined,
                                 size: 16,
@@ -468,7 +455,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
 
                 const SizedBox(height: 22),
 
-                // 3. 16-COLUMN COLOR SPECTRUM BAR
+                // 3. 16-COLUMN CHROMATIC SCORE
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(
@@ -477,7 +464,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                         height: 20,
                         child: Row(
                           children: List.generate(notes.length, (i) {
-                            final isCurrent = i == widget.activeStep;
+                            final isCurrent = i == activeStep;
                             return Expanded(
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 180),
@@ -500,7 +487,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '16-COLUMN CHROMATIC SCORE',
+                        '16-COLUMN CHROMATIC SCORE · SLOW REVERB',
                         style: TextStyle(
                           color: _sepiaColor.withValues(alpha: 0.8),
                           fontSize: 10,
@@ -514,24 +501,24 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
 
                 const SizedBox(height: 24),
 
-                // 4. HISTORICAL RECORD LOOKUP (ENGLISH WIKIPEDIA + "HISTORY NOT KNOWN")
+                // 4. AUTOMATIC HISTORICAL RECORD (ENGLISH — NO TYPING REQUIRED)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: GlassPanel(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(18),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        const Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.menu_book_rounded,
                               size: 18,
                               color: _sepiaColor,
                             ),
-                            const SizedBox(width: 8),
-                            const Text(
-                              'HISTORICAL ARCHIVE (ENGLISH)',
+                            SizedBox(width: 8),
+                            Text(
+                              'HISTORICAL BACKGROUND',
                               style: TextStyle(
                                 color: _inkColor,
                                 fontSize: 11,
@@ -541,84 +528,26 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _historyQueryController,
-                                style: const TextStyle(
-                                  color: _inkColor,
-                                  fontSize: 13,
-                                ),
-                                textInputAction: TextInputAction.search,
-                                onSubmitted: widget.onSearchHistory,
-                                decoration: InputDecoration(
-                                  hintText:
-                                      'Identify subject (e.g. Leonardo da Vinci, Mona Lisa)...',
-                                  hintStyle: TextStyle(
-                                    color: _sepiaColor.withValues(alpha: 0.65),
-                                    fontSize: 12,
+                        const SizedBox(height: 14),
+                        if (isLoadingHistory)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 18),
+                            child: Center(
+                              child: Column(
+                                children: [
+                                  CircularProgressIndicator(
+                                    color: _inkColor,
+                                    strokeWidth: 2,
                                   ),
-                                  isDense: true,
-                                  filled: true,
-                                  fillColor: const Color(0xFFFDF8F0),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: BorderSide(
-                                      color: _sepiaColor.withValues(alpha: 0.3),
+                                  SizedBox(height: 10),
+                                  Text(
+                                    'Identifying object & loading English history...',
+                                    style: TextStyle(
+                                      color: _sepiaColor,
+                                      fontSize: 12,
                                     ),
                                   ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            IconButton.filled(
-                              onPressed: () => widget.onSearchHistory(
-                                _historyQueryController.text,
-                              ),
-                              style: IconButton.styleFrom(
-                                backgroundColor: _inkColor,
-                                foregroundColor: const Color(0xFFF7EFE2),
-                              ),
-                              icon: const Icon(Icons.search_rounded, size: 20),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: _quickHistoricalQueries.map((q) {
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ActionChip(
-                                  label: Text(q),
-                                  labelStyle: const TextStyle(
-                                    color: _inkColor,
-                                    fontSize: 11,
-                                  ),
-                                  backgroundColor: const Color(0xFFEADBC3),
-                                  side: BorderSide(
-                                    color: _sepiaColor.withValues(alpha: 0.25),
-                                  ),
-                                  onPressed: () {
-                                    _historyQueryController.text = q;
-                                    widget.onSearchHistory(q);
-                                  },
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        if (widget.isLoadingHistory)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Center(
-                              child: CircularProgressIndicator(
-                                color: _inkColor,
-                                strokeWidth: 2,
+                                ],
                               ),
                             ),
                           )
@@ -634,14 +563,14 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                                       borderRadius: BorderRadius.circular(10),
                                       child: Image.network(
                                         history.thumbnailUrl!,
-                                        width: 78,
-                                        height: 94,
+                                        width: 82,
+                                        height: 98,
                                         fit: BoxFit.cover,
                                         errorBuilder: (_, _, _) =>
                                             const SizedBox.shrink(),
                                       ),
                                     ),
-                                    const SizedBox(width: 12),
+                                    const SizedBox(width: 14),
                                     Expanded(
                                       child: Column(
                                         crossAxisAlignment:
@@ -651,8 +580,8 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                                             history.title,
                                             style: const TextStyle(
                                               color: _inkColor,
-                                              fontSize: 17,
-                                              fontWeight: FontWeight.w700,
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w800,
                                             ),
                                           ),
                                           const SizedBox(height: 4),
@@ -660,9 +589,9 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                                             history.subtitle,
                                             style: TextStyle(
                                               color: _sepiaColor.withValues(
-                                                alpha: 0.9,
+                                                alpha: 0.95,
                                               ),
-                                              fontSize: 12,
+                                              fontSize: 12.5,
                                               fontStyle: FontStyle.italic,
                                             ),
                                           ),
@@ -671,22 +600,22 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 14),
                               ] else ...[
                                 Text(
                                   history.title,
                                   style: const TextStyle(
                                     color: _inkColor,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
                                 const SizedBox(height: 3),
                                 Text(
                                   history.subtitle,
                                   style: TextStyle(
-                                    color: _sepiaColor.withValues(alpha: 0.9),
-                                    fontSize: 12,
+                                    color: _sepiaColor.withValues(alpha: 0.95),
+                                    fontSize: 12.5,
                                     fontStyle: FontStyle.italic,
                                   ),
                                 ),
@@ -695,9 +624,9 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                               Text(
                                 history.summary,
                                 style: TextStyle(
-                                  color: _inkColor.withValues(alpha: 0.86),
-                                  fontSize: 13.5,
-                                  height: 1.58,
+                                  color: _inkColor.withValues(alpha: 0.88),
+                                  fontSize: 14,
+                                  height: 1.6,
                                 ),
                               ),
                             ],
@@ -709,7 +638,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
 
                 const SizedBox(height: 26),
 
-                // 5. Q & A SONIC BREAKDOWN
+                // 5. SONIC & VISUAL NOTES
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Column(
@@ -727,7 +656,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                         ),
                       ),
                       const SizedBox(height: 18),
-                      ...widget.editorial.sections.map((section) {
+                      ...editorial.sections.map((section) {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 18),
                           child: Column(
@@ -764,7 +693,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
                   child: Text(
-                    widget.editorial.pullQuote,
+                    editorial.pullQuote,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: _inkColor,
@@ -778,7 +707,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
 
                 const SizedBox(height: 16),
 
-                // 7. SCALE, TEMPO & CAMERA CONTROLS
+                // 7. SCALE & NEW PHOTO CONTROLS (NO SPEED/TEMPO CONTROL)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: GlassPanel(
@@ -799,41 +728,13 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                             const Spacer(),
                             _ChoiceStrip<PentatonicScale>(
                               items: PentatonicScale.values,
-                              selected: widget.selectedScale,
+                              selected: selectedScale,
                               labelBuilder: (s) => s.shortLabel,
-                              onSelected: widget.onChangeScale,
+                              onSelected: onChangeScale,
                             ),
                           ],
                         ),
-                        const SizedBox(height: 10),
-                        Divider(
-                          height: 1,
-                          color: _sepiaColor.withValues(alpha: 0.16),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            const Text(
-                              'TEMPO',
-                              style: TextStyle(
-                                color: _sepiaColor,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
-                            const Spacer(),
-                            _ChoiceStrip<PlaybackTempo>(
-                              items: PlaybackTempo.values,
-                              selected: widget.selectedTempo,
-                              labelBuilder: (t) =>
-                                  '${t.label} (${t.intervalMs}ms)',
-                              onSelected: widget.onChangeTempo,
-                            ),
-                          ],
-                        ),
-                        if (widget.onPickCamera != null &&
-                            widget.onPickGallery != null) ...[
+                        if (onPickCamera != null && onPickGallery != null) ...[
                           const SizedBox(height: 12),
                           Divider(
                             height: 1,
@@ -844,7 +745,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                             children: [
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  onPressed: widget.onPickCamera,
+                                  onPressed: onPickCamera,
                                   icon: const Icon(
                                     Icons.camera_alt_outlined,
                                     size: 16,
@@ -861,7 +762,7 @@ class _ArtifactEditorialBodyState extends State<ArtifactEditorialBody> {
                               const SizedBox(width: 10),
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  onPressed: widget.onPickGallery,
+                                  onPressed: onPickGallery,
                                   icon: const Icon(
                                     Icons.photo_library_outlined,
                                     size: 16,

@@ -10,11 +10,14 @@ import '../services/archive_store.dart';
 import '../services/audio_engine_service.dart';
 import '../services/history_lookup_service.dart';
 import '../services/sonification_service.dart';
+import '../services/visual_identifier_service.dart';
 import '../widgets/artifact_editorial_body.dart';
 import '../widgets/glass_panel.dart';
 
-/// Main mobile screen (Android & iOS): capture/upload an artifact, listen to
-/// real SoundFont instruments, and read English historical context.
+/// Main mobile screen (Android & iOS):
+/// - First launch: "Take a Picture Of Your First History"
+/// - Zero-typing automatic identification (OCR + Visual Museum Signature + Wikipedia)
+/// - Fixed slow old-tone + reverb soundtrack
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({
     super.key,
@@ -33,6 +36,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
   final ImagePicker _picker = ImagePicker();
   final SonificationService _sonification = SonificationService();
   final HistoryLookupService _historyService = HistoryLookupService();
+  final VisualIdentifierService _visualIdentifier = VisualIdentifierService();
 
   static const Color _inkColor = Color(0xFF1E1813);
   static const Color _sepiaColor = Color(0xFF6D5236);
@@ -41,11 +45,11 @@ class _ScannerScreenState extends State<ScannerScreen> {
   List<ArtifactNote> _notes = [];
   ArtifactEditorialInfo? _editorial;
   PentatonicScale _selectedScale = PentatonicScale.cMajor;
-  PlaybackTempo _selectedTempo = PlaybackTempo.medium;
-  ArtifactInstrument _selectedInstrument = ArtifactInstrument.feltPiano;
+  ArtifactInstrument _selectedInstrument = ArtifactInstrument.lute;
 
   HistoricalRecord? _historyRecord;
   bool _isLoadingHistory = false;
+  bool _showingResultView = false;
 
   bool _isAnalyzing = false;
   bool _isPlaying = false;
@@ -72,7 +76,8 @@ class _ScannerScreenState extends State<ScannerScreen> {
         _isAnalyzing = true;
         _imagePath = picked.path;
         _activeStep = -1;
-        _historyRecord = HistoricalRecord.notKnown();
+        _historyRecord = null;
+        _isLoadingHistory = true;
       });
 
       final bytes = await File(picked.path).readAsBytes();
@@ -86,15 +91,52 @@ class _ScannerScreenState extends State<ScannerScreen> {
         _editorial = result.editorial;
         _activeStep = 0;
         _isAnalyzing = false;
+        _showingResultView = true;
       });
 
+      // Start slow old-tone + reverb music right away while identifying in background.
       await _startPlayback();
-      await _autoIdentifyOrPrompt(picked.path);
+      await _autoIdentifyAndFetchHistory(picked.path, bytes);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isAnalyzing = false);
+      setState(() {
+        _isAnalyzing = false;
+        _isLoadingHistory = false;
+      });
       _showSnack('Failed to process image: $e');
     }
+  }
+
+  Future<void> _autoIdentifyAndFetchHistory(
+    String filePath,
+    List<int> bytes,
+  ) async {
+    final identifiedQuery = await _visualIdentifier.identifyImage(
+      imagePath: filePath,
+      imageBytes: await File(filePath).readAsBytes(),
+    );
+
+    if (!mounted) return;
+    if (identifiedQuery == null) {
+      setState(() {
+        _historyRecord = HistoricalRecord.notKnown();
+        _isLoadingHistory = false;
+      });
+      return;
+    }
+
+    final record = await _historyService.lookupHistory(identifiedQuery);
+    if (!mounted) return;
+    setState(() {
+      _historyRecord = record;
+      _isLoadingHistory = false;
+      if (record.found) {
+        _selectedInstrument = _matchEraInstrument(
+          '${record.title} ${record.subtitle}',
+          _selectedInstrument,
+        );
+      }
+    });
   }
 
   Future<void> _loadDemoPattern() async {
@@ -112,34 +154,24 @@ class _ScannerScreenState extends State<ScannerScreen> {
       avgG: 145,
       avgB: 95,
       avgBrightness: 142,
-      customHeadline: 'NEFELA\nCHRONICLE',
+      customHeadline: 'MONA LISA\nCHRONICLE',
     );
     setState(() {
       _imagePath = null;
       _notes = demoNotes;
-      _selectedInstrument = ArtifactInstrument.guzheng;
+      _selectedInstrument = ArtifactInstrument.lute;
       _editorial = demoEditorial;
       _activeStep = 0;
       _isLoadingHistory = true;
+      _showingResultView = true;
     });
 
     await _startPlayback();
-    await _searchHistory('Leonardo da Vinci');
-  }
-
-  Future<void> _searchHistory(String query) async {
-    setState(() => _isLoadingHistory = true);
-    final record = await _historyService.lookupHistory(query);
+    final record = await _historyService.lookupHistory('Mona Lisa');
     if (!mounted) return;
     setState(() {
       _historyRecord = record;
       _isLoadingHistory = false;
-      if (record.found) {
-        _selectedInstrument = _matchEraInstrument(
-          '${record.title} ${record.subtitle}',
-          _selectedInstrument,
-        );
-      }
     });
   }
 
@@ -188,153 +220,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
     return fallback;
   }
 
-  Future<void> _autoIdentifyOrPrompt(String filePath) async {
-    final fileName = filePath.split(RegExp(r'[/\\]')).last;
-    final stem = fileName.replaceAll(RegExp(r'\.[^.]+$'), '');
-    final cleaned = stem
-        .replaceAll(RegExp(r'[_-]+'), ' ')
-        .replaceAll(RegExp(r'\b\d+\b'), '')
-        .trim();
-
-    final isGenericName = cleaned.isEmpty ||
-        RegExp(
-          r'^(image|img|dsc|pxl|photo|pic|cap|scaled|screenshot|camera|whatsapp)',
-          caseSensitive: false,
-        ).hasMatch(cleaned);
-
-    if (!isGenericName && cleaned.length >= 3) {
-      await _searchHistory(cleaned);
-      return;
-    }
-
-    if (!mounted) return;
-    final controller = TextEditingController();
-    const quickSubjects = [
-      'Mona Lisa',
-      'Leonardo da Vinci',
-      'The Starry Night',
-      'The Last Supper',
-      'Great Wall of China',
-      'Terracotta Army',
-      'Colosseum',
-      'Taj Mahal',
-      'Majapahit',
-    ];
-
-    final chosenQuery = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFFF3E9D7),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            16,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Identify This Artifact or Artwork',
-                style: TextStyle(
-                  color: _inkColor,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Enter who painted it or what is shown so we can load its English historical background while the music plays.',
-                style: TextStyle(
-                  color: _sepiaColor.withValues(alpha: 0.9),
-                  fontSize: 12.5,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: controller,
-                autofocus: false,
-                style: const TextStyle(color: _inkColor, fontSize: 14),
-                textInputAction: TextInputAction.search,
-                onSubmitted: (val) => Navigator.pop(ctx, val),
-                decoration: InputDecoration(
-                  hintText: 'e.g. Mona Lisa, Leonardo da Vinci...',
-                  hintStyle: TextStyle(
-                    color: _sepiaColor.withValues(alpha: 0.6),
-                  ),
-                  filled: true,
-                  fillColor: const Color(0xFFFDF8F0),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(
-                      color: _sepiaColor.withValues(alpha: 0.35),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: quickSubjects.map((s) {
-                  return ActionChip(
-                    label: Text(s),
-                    labelStyle: const TextStyle(color: _inkColor, fontSize: 11),
-                    backgroundColor: const Color(0xFFEADBC3),
-                    side: BorderSide(
-                      color: _sepiaColor.withValues(alpha: 0.25),
-                    ),
-                    onPressed: () => Navigator.pop(ctx, s),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx, ''),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: _sepiaColor,
-                        side: BorderSide(
-                          color: _sepiaColor.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: const Text('Skip (Unknown)'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: ElevatedButton(
-                      onPressed: () => Navigator.pop(ctx, controller.text),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: _inkColor,
-                        foregroundColor: const Color(0xFFF6EDE0),
-                      ),
-                      child: const Text('Load History'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-
-    if (chosenQuery != null && chosenQuery.trim().isNotEmpty) {
-      await _searchHistory(chosenQuery);
-    }
-  }
-
   void _changeScale(PentatonicScale newScale) {
     if (_selectedScale == newScale) return;
     setState(() {
@@ -345,14 +230,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
     });
   }
 
-  void _changeTempo(PlaybackTempo tempo) {
-    if (_selectedTempo == tempo) return;
-    setState(() => _selectedTempo = tempo);
-    if (_isPlaying) {
-      _restartTimer();
-    }
-  }
-
   Future<void> _changeInstrument(ArtifactInstrument instrument) async {
     if (_selectedInstrument == instrument) return;
     setState(() => _selectedInstrument = instrument);
@@ -360,10 +237,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
   }
 
   Future<void> _togglePlayStop() async {
-    if (_notes.isEmpty) {
-      _showSnack('Take a photo or load a sample first.');
-      return;
-    }
+    if (_notes.isEmpty) return;
     if (_isPlaying) {
       await _stopPlayback();
     } else {
@@ -383,13 +257,9 @@ class _ScannerScreenState extends State<ScannerScreen> {
     });
 
     await _playCurrentStep();
-    _restartTimer();
-  }
-
-  void _restartTimer() {
     _stepTimer?.cancel();
     _stepTimer = Timer.periodic(
-      Duration(milliseconds: _selectedTempo.intervalMs),
+      const Duration(milliseconds: AudioEngineService.fixedSlowStepMs),
       (_) async {
         if (!mounted || !_isPlaying || _notes.isEmpty) return;
         setState(() {
@@ -419,11 +289,20 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
   }
 
+  Future<void> _returnHome() async {
+    await _stopPlayback();
+    if (!mounted) return;
+    setState(() => _showingResultView = false);
+  }
+
+  Future<void> _reopenLastHistory() async {
+    if (_notes.isEmpty || _editorial == null) return;
+    setState(() => _showingResultView = true);
+    await _startPlayback();
+  }
+
   Future<void> _openSaveDialog() async {
-    if (_notes.isEmpty || _editorial == null) {
-      _showSnack('No scanned artifact available to save.');
-      return;
-    }
+    if (_notes.isEmpty || _editorial == null) return;
 
     final initialName = _historyRecord != null && _historyRecord!.found
         ? _historyRecord!.title
@@ -454,7 +333,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     controller: nameController,
                     style: const TextStyle(color: _inkColor),
                     decoration: InputDecoration(
-                      hintText: 'Artifact name (e.g. Mona Lisa)',
+                      hintText: 'Artifact name',
                       hintStyle: TextStyle(
                         color: _sepiaColor.withValues(alpha: 0.6),
                       ),
@@ -532,7 +411,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       final rawName = nameController.text.trim();
       final item = ArtifactItem(
         id: 'art-${DateTime.now().millisecondsSinceEpoch}',
-        name: rawName.isEmpty ? 'Collected Artifact' : rawName,
+        name: rawName.isEmpty ? 'Historical Artifact' : rawName,
         category: selectedCategory,
         imagePath: _imagePath,
         accentColor: _notes.first.dominantColor,
@@ -544,7 +423,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
         createdAt: DateTime.now(),
       );
       widget.archiveStore.addArtifact(item);
-      _showSnack('"${item.name}" saved to Community Archive.');
+      _showSnack('"${item.name}" saved to Archive.');
     }
   }
 
@@ -571,7 +450,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
               CircularProgressIndicator(color: _inkColor, strokeWidth: 2),
               SizedBox(height: 14),
               Text(
-                'Composing soundtrack & reading artifact...',
+                'Identifying artifact & composing old-tone soundtrack...',
                 style: TextStyle(color: _inkColor, fontSize: 13),
               ),
             ],
@@ -580,9 +459,14 @@ class _ScannerScreenState extends State<ScannerScreen> {
       );
     }
 
-    if (_notes.isEmpty || _editorial == null) {
+    if (!_showingResultView || _notes.isEmpty || _editorial == null) {
       return _InitialCaptureView(
         audioEngineStatus: widget.audioEngine.engineStatusLabel,
+        hasPreviousHistory: _notes.isNotEmpty && _editorial != null,
+        previousTitle: _historyRecord != null && _historyRecord!.found
+            ? _historyRecord!.title
+            : _editorial?.headline.replaceAll('\n', ' '),
+        onReturnToPrevious: _reopenLastHistory,
         onCamera: () => _pickImage(ImageSource.camera),
         onGallery: () => _pickImage(ImageSource.gallery),
         onDemo: _loadDemoPattern,
@@ -603,18 +487,16 @@ class _ScannerScreenState extends State<ScannerScreen> {
           activeStep: _activeStep,
           isPlaying: _isPlaying,
           selectedScale: _selectedScale,
-          selectedTempo: _selectedTempo,
           selectedInstrument: _selectedInstrument,
           historyRecord: _historyRecord,
           isLoadingHistory: _isLoadingHistory,
           onTogglePlay: _togglePlayStop,
           onChangeScale: _changeScale,
-          onChangeTempo: _changeTempo,
           onChangeInstrument: _changeInstrument,
-          onSearchHistory: _searchHistory,
           onSave: _openSaveDialog,
           onPickCamera: () => _pickImage(ImageSource.camera),
           onPickGallery: () => _pickImage(ImageSource.gallery),
+          onBackHome: _returnHome,
         ),
         Positioned(
           left: 14,
@@ -688,12 +570,18 @@ class _ScannerScreenState extends State<ScannerScreen> {
 class _InitialCaptureView extends StatelessWidget {
   const _InitialCaptureView({
     required this.audioEngineStatus,
+    required this.hasPreviousHistory,
+    required this.previousTitle,
+    required this.onReturnToPrevious,
     required this.onCamera,
     required this.onGallery,
     required this.onDemo,
   });
 
   final String audioEngineStatus;
+  final bool hasPreviousHistory;
+  final String? previousTitle;
+  final VoidCallback onReturnToPrevious;
   final VoidCallback onCamera;
   final VoidCallback onGallery;
   final VoidCallback onDemo;
@@ -766,18 +654,18 @@ class _InitialCaptureView extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'Capture History.\nHear Its Era.',
+                    'Take a Picture\nOf Your First History',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Color(0xFF1E1813),
-                      fontSize: 26,
+                      fontSize: 25,
                       height: 1.18,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Photograph an artifact, painting, or monument to hear real historical instruments while exploring its English chronicle.',
+                    'Snap a museum object, painting, or monument. We automatically uncover its era, creator, and story in English while playing slow old-tone reverb music.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: const Color(0xFF1E1813).withValues(alpha: 0.72),
@@ -785,7 +673,7 @@ class _InitialCaptureView extends StatelessWidget {
                       height: 1.5,
                     ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 22),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
@@ -822,11 +710,37 @@ class _InitialCaptureView extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  if (hasPreviousHistory) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: TextButton.icon(
+                        onPressed: onReturnToPrevious,
+                        icon: const Icon(Icons.history_rounded, size: 18),
+                        label: Text(
+                          'Return to: ${previousTitle ?? 'Previous History'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFF1E1813),
+                          backgroundColor: const Color(0xFFF7EFE2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
                   TextButton(
                     onPressed: onDemo,
                     child: const Text(
-                      'Try Editorial Sample (Demo)',
+                      'Try Sample (Mona Lisa)',
                       style: TextStyle(
                         color: Color(0xFF6D5236),
                         fontSize: 12,
