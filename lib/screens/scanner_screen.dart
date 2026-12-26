@@ -89,6 +89,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       });
 
       await _startPlayback();
+      await _autoIdentifyOrPrompt(picked.path);
     } catch (e) {
       if (!mounted) return;
       setState(() => _isAnalyzing = false);
@@ -133,7 +134,205 @@ class _ScannerScreenState extends State<ScannerScreen> {
     setState(() {
       _historyRecord = record;
       _isLoadingHistory = false;
+      if (record.found) {
+        _selectedInstrument = _matchEraInstrument(
+          '${record.title} ${record.subtitle}',
+          _selectedInstrument,
+        );
+      }
     });
+  }
+
+  ArtifactInstrument _matchEraInstrument(
+    String contextText,
+    ArtifactInstrument fallback,
+  ) {
+    final lower = contextText.toLowerCase();
+    if (lower.contains('mona lisa') ||
+        lower.contains('leonardo') ||
+        lower.contains('renaissance') ||
+        lower.contains('florence')) {
+      return ArtifactInstrument.lute;
+    }
+    if (lower.contains('china') ||
+        lower.contains('ming') ||
+        lower.contains('terracotta') ||
+        lower.contains('tang') ||
+        lower.contains('qin')) {
+      return ArtifactInstrument.guzheng;
+    }
+    if (lower.contains('japan') ||
+        lower.contains('edo') ||
+        lower.contains('samurai')) {
+      return ArtifactInstrument.koto;
+    }
+    if (lower.contains('majapahit') ||
+        lower.contains('java') ||
+        lower.contains('indonesia') ||
+        lower.contains('borobudur')) {
+      return ArtifactInstrument.gamelan;
+    }
+    if (lower.contains('rome') ||
+        lower.contains('roman') ||
+        lower.contains('greece') ||
+        lower.contains('greek') ||
+        lower.contains('colosseum')) {
+      return ArtifactInstrument.lyre;
+    }
+    if (lower.contains('persia') ||
+        lower.contains('ottoman') ||
+        lower.contains('egypt') ||
+        lower.contains('taj mahal')) {
+      return ArtifactInstrument.ney;
+    }
+    return fallback;
+  }
+
+  Future<void> _autoIdentifyOrPrompt(String filePath) async {
+    final fileName = filePath.split(RegExp(r'[/\\]')).last;
+    final stem = fileName.replaceAll(RegExp(r'\.[^.]+$'), '');
+    final cleaned = stem
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .replaceAll(RegExp(r'\b\d+\b'), '')
+        .trim();
+
+    final isGenericName = cleaned.isEmpty ||
+        RegExp(
+          r'^(image|img|dsc|pxl|photo|pic|cap|scaled|screenshot|camera|whatsapp)',
+          caseSensitive: false,
+        ).hasMatch(cleaned);
+
+    if (!isGenericName && cleaned.length >= 3) {
+      await _searchHistory(cleaned);
+      return;
+    }
+
+    if (!mounted) return;
+    final controller = TextEditingController();
+    const quickSubjects = [
+      'Mona Lisa',
+      'Leonardo da Vinci',
+      'The Starry Night',
+      'The Last Supper',
+      'Great Wall of China',
+      'Terracotta Army',
+      'Colosseum',
+      'Taj Mahal',
+      'Majapahit',
+    ];
+
+    final chosenQuery = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFFF3E9D7),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            16,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Identify This Artifact or Artwork',
+                style: TextStyle(
+                  color: _inkColor,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Enter who painted it or what is shown so we can load its English historical background while the music plays.',
+                style: TextStyle(
+                  color: _sepiaColor.withValues(alpha: 0.9),
+                  fontSize: 12.5,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: controller,
+                autofocus: false,
+                style: const TextStyle(color: _inkColor, fontSize: 14),
+                textInputAction: TextInputAction.search,
+                onSubmitted: (val) => Navigator.pop(ctx, val),
+                decoration: InputDecoration(
+                  hintText: 'e.g. Mona Lisa, Leonardo da Vinci...',
+                  hintStyle: TextStyle(
+                    color: _sepiaColor.withValues(alpha: 0.6),
+                  ),
+                  filled: true,
+                  fillColor: const Color(0xFFFDF8F0),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(
+                      color: _sepiaColor.withValues(alpha: 0.35),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: quickSubjects.map((s) {
+                  return ActionChip(
+                    label: Text(s),
+                    labelStyle: const TextStyle(color: _inkColor, fontSize: 11),
+                    backgroundColor: const Color(0xFFEADBC3),
+                    side: BorderSide(
+                      color: _sepiaColor.withValues(alpha: 0.25),
+                    ),
+                    onPressed: () => Navigator.pop(ctx, s),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(ctx, ''),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: _sepiaColor,
+                        side: BorderSide(
+                          color: _sepiaColor.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: const Text('Skip (Unknown)'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(ctx, controller.text),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: _inkColor,
+                        foregroundColor: const Color(0xFFF6EDE0),
+                      ),
+                      child: const Text('Load History'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (chosenQuery != null && chosenQuery.trim().isNotEmpty) {
+      await _searchHistory(chosenQuery);
+    }
   }
 
   void _changeScale(PentatonicScale newScale) {
@@ -207,6 +406,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       _notes[_activeStep],
       instrument: _selectedInstrument,
       channel: 0,
+      stepIndex: _activeStep,
     );
   }
 

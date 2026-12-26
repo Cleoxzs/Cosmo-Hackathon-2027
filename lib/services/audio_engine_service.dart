@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_midi_pro/flutter_midi_pro.dart';
@@ -6,8 +7,8 @@ import 'package:sound_generator/waveTypes.dart';
 import '../models/artifact_instrument.dart';
 import '../models/artifact_note.dart';
 
-/// Mengelola pemutaran instrumen nyata dari SoundFont (.sf2) lokal menggunakan
-/// flutter_midi_pro, dengan fallback ke SoundGenerator jika gagal init.
+/// Expressive 3-layer SoundFont audio engine (Lead + Ambient Pad/Choir + Subtle Percussion)
+/// inspired by multi-stem arrangement principles.
 class AudioEngineService {
   static const String soundfontAssetPath = 'assets/soundfont.sf2';
 
@@ -33,17 +34,22 @@ class AudioEngineService {
     if (_isInitialized) return;
 
     try {
-      await _midiPro.init(sampleRate: 44100, bufferSize: 128, polyphony: 32);
+      await _midiPro.init(sampleRate: 44100, bufferSize: 128, polyphony: 48);
       final sfId = await _midiPro.loadSoundfontAsset(
         assetPath: soundfontAssetPath,
         bank: 0,
         program: 0,
       );
       _sfId = sfId;
+      // Channel 0: Lead instrument
       await _midiPro.selectInstrument(sfId: sfId, channel: 0, program: 0);
-      await _midiPro.selectInstrument(sfId: sfId, channel: 1, program: 46);
+      // Channel 1: Warm Ambient Choir / String Pad
+      await _midiPro.selectInstrument(sfId: sfId, channel: 1, program: 52);
+      // Channel 2: Deep Cello / Bass Drone
+      await _midiPro.selectInstrument(sfId: sfId, channel: 2, program: 42);
       _channelPrograms[0] = 0;
-      _channelPrograms[1] = 46;
+      _channelPrograms[1] = 52;
+      _channelPrograms[2] = 42;
       _midiReady = true;
     } catch (e) {
       debugPrint(
@@ -67,7 +73,6 @@ class AudioEngineService {
     }
   }
 
-  /// Memilih instrumen nyata dari SoundFont pada [channel] (0 atau 1).
   Future<void> selectInstrument(
     ArtifactInstrument instrument, {
     int channel = 0,
@@ -88,11 +93,16 @@ class AudioEngineService {
     }
   }
 
-  /// Memainkan satu langkah [ArtifactNote] menggunakan [instrument] pilihan.
+  /// Plays an expressive multi-layered step:
+  /// - Lead melody with gentle strummed grace-note if [note.chordNote] exists
+  /// - Sustained warm Choir/Cello pad every 4 steps (when [withAccompaniment] is true)
+  /// - Soft historical drum pulse on downbeats (when [withAccompaniment] is true)
   Future<void> playArtifactNote(
     ArtifactNote note, {
     ArtifactInstrument instrument = ArtifactInstrument.feltPiano,
     int channel = 0,
+    int stepIndex = 0,
+    bool withAccompaniment = true,
   }) async {
     if (!_isInitialized) {
       await init();
@@ -100,7 +110,6 @@ class AudioEngineService {
 
     if (_midiReady && _sfId != null) {
       if (instrument.isPercussion && instrument.drumKeys.isNotEmpty) {
-        // Channel 9 adalah channel perkusi standar General MIDI.
         await _stopChannelNotes(9);
         final idx = (note.brightness / 255.0 * (instrument.drumKeys.length - 1))
             .round()
@@ -119,16 +128,11 @@ class AudioEngineService {
       await selectInstrument(instrument, channel: channel);
       await _stopChannelNotes(channel);
 
-      final played = <int>[note.midiNote];
-      await _midiPro.playNote(
-        channel: channel,
-        key: note.midiNote,
-        velocity: note.velocity,
-        sfId: _sfId!,
-      );
+      final played = <int>[];
 
+      // Expressive strum/arpeggio: play warm chordNote slightly before lead melody.
       if (note.chordNote != null) {
-        final chordVel = max(35, (note.velocity * 0.72).round());
+        final chordVel = max(36, (note.velocity * 0.68).round());
         await _midiPro.playNote(
           channel: channel,
           key: note.chordNote!,
@@ -136,8 +140,61 @@ class AudioEngineService {
           sfId: _sfId!,
         );
         played.add(note.chordNote!);
+        await Future<void>.delayed(const Duration(milliseconds: 55));
       }
+
+      await _midiPro.playNote(
+        channel: channel,
+        key: note.midiNote,
+        velocity: note.velocity,
+        sfId: _sfId!,
+      );
+      played.add(note.midiNote);
       _activeMidiNotes[channel] = played;
+
+      // Accompaniment layers (only on primary channel 0 so Mix mode stays clean).
+      if (withAccompaniment && channel == 0) {
+        if (stepIndex % 4 == 0) {
+          await _stopChannelNotes(1);
+          await _stopChannelNotes(2);
+          final rootKey = (note.midiNote - 12).clamp(36, 72);
+          final fifthKey = (rootKey + 7).clamp(43, 79);
+
+          await _midiPro.playNote(
+            channel: 1,
+            key: fifthKey,
+            velocity: 42,
+            sfId: _sfId!,
+          );
+          await _midiPro.playNote(
+            channel: 2,
+            key: rootKey,
+            velocity: 50,
+            sfId: _sfId!,
+          );
+          _activeMidiNotes[1] = [fifthKey];
+          _activeMidiNotes[2] = [rootKey];
+        }
+
+        // Gentle frame-drum / percussion pulse on beats 0 and 8.
+        if (stepIndex % 8 == 0) {
+          await _midiPro.playNote(
+            channel: 9,
+            key: 41, // Low floor / frame drum resonance
+            velocity: 44,
+            sfId: _sfId!,
+          );
+          _activeMidiNotes[9] = [41];
+        } else if (stepIndex % 8 == 4) {
+          await _midiPro.playNote(
+            channel: 9,
+            key: 64, // Soft low conga / hand drum
+            velocity: 36,
+            sfId: _sfId!,
+          );
+          _activeMidiNotes[9] = [64];
+        }
+      }
       return;
     }
 

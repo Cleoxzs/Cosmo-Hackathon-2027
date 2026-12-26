@@ -77,6 +77,7 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
       _notes[_activeStep],
       instrument: _instrument,
       channel: 0,
+      stepIndex: _activeStep,
     );
     _restartTimer();
   }
