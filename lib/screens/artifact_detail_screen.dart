@@ -5,7 +5,6 @@ import '../models/artifact_item.dart';
 import '../models/artifact_note.dart';
 import '../services/audio_engine_service.dart';
 import '../services/history_lookup_service.dart';
-import '../services/sonification_service.dart';
 import '../widgets/artifact_editorial_body.dart';
 import '../widgets/glass_panel.dart';
 
@@ -26,8 +25,6 @@ class ArtifactDetailScreen extends StatefulWidget {
 }
 
 class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
-  final SonificationService _sonification = SonificationService();
-
   static const Color _inkColor = Color(0xFF1E1813);
 
   late List<ArtifactNote> _notes;
@@ -118,12 +115,6 @@ class _ArtifactDetailScreenState extends State<ArtifactDetailScreen> {
               } else {
                 _startPlayback();
               }
-            },
-            onChangeScale: (newScale) {
-              setState(() {
-                _scale = newScale;
-                _notes = _sonification.remapNotesForScale(_notes, newScale);
-              });
             },
             onChangeInstrument: (inst) async {
               setState(() => _instrument = inst);

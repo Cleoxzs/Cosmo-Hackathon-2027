@@ -23,7 +23,6 @@ class ArtifactEditorialBody extends StatelessWidget {
     required this.historyRecord,
     required this.isLoadingHistory,
     required this.onTogglePlay,
-    required this.onChangeScale,
     required this.onChangeInstrument,
     this.onSave,
     this.onPickCamera,
@@ -42,7 +41,6 @@ class ArtifactEditorialBody extends StatelessWidget {
   final HistoricalRecord? historyRecord;
   final bool isLoadingHistory;
   final VoidCallback onTogglePlay;
-  final ValueChanged<PentatonicScale> onChangeScale;
   final ValueChanged<ArtifactInstrument> onChangeInstrument;
   final VoidCallback? onSave;
   final VoidCallback? onPickCamera;
@@ -707,7 +705,7 @@ class ArtifactEditorialBody extends StatelessWidget {
 
                 const SizedBox(height: 16),
 
-                // 7. SCALE & NEW PHOTO CONTROLS (NO SPEED/TEMPO CONTROL)
+                // 7. AUTO-SELECTED MODE & NEW PHOTO CONTROLS (NO MANUAL SCALE/SPEED)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: GlassPanel(
@@ -717,7 +715,7 @@ class ArtifactEditorialBody extends StatelessWidget {
                         Row(
                           children: [
                             const Text(
-                              'SCALE',
+                              'AUTO MODE',
                               style: TextStyle(
                                 color: _sepiaColor,
                                 fontSize: 11,
@@ -725,12 +723,19 @@ class ArtifactEditorialBody extends StatelessWidget {
                                 letterSpacing: 1.0,
                               ),
                             ),
-                            const Spacer(),
-                            _ChoiceStrip<PentatonicScale>(
-                              items: PentatonicScale.values,
-                              selected: selectedScale,
-                              labelBuilder: (s) => s.shortLabel,
-                              onSelected: onChangeScale,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                '${selectedScale.label} · ${selectedScale.eraNote}',
+                                textAlign: TextAlign.right,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: _inkColor,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ],
                         ),
@@ -840,58 +845,6 @@ class _AtmosphericGlow extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _ChoiceStrip<T> extends StatelessWidget {
-  const _ChoiceStrip({
-    required this.items,
-    required this.selected,
-    required this.labelBuilder,
-    required this.onSelected,
-  });
-
-  final List<T> items;
-  final T selected;
-  final String Function(T) labelBuilder;
-  final ValueChanged<T> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 6,
-      children: items.map((item) {
-        final active = item == selected;
-        return GestureDetector(
-          onTap: () => onSelected(item),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: active
-                  ? const Color(0xFF1E1813)
-                  : const Color(0xFFEADBC3).withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: active
-                    ? const Color(0xFF1E1813)
-                    : const Color(0xFF6D5236).withValues(alpha: 0.28),
-              ),
-            ),
-            child: Text(
-              labelBuilder(item),
-              style: TextStyle(
-                color: active
-                    ? const Color(0xFFF6EDE0)
-                    : const Color(0xFF1E1813),
-                fontSize: 11,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              ),
-            ),
-          ),
-        );
-      }).toList(),
     );
   }
 }

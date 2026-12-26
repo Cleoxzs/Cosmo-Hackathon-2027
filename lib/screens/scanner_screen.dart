@@ -131,10 +131,16 @@ class _ScannerScreenState extends State<ScannerScreen> {
       _historyRecord = record;
       _isLoadingHistory = false;
       if (record.found) {
+        final contextText = '${record.title} ${record.subtitle} ${record.summary}';
         _selectedInstrument = _matchEraInstrument(
-          '${record.title} ${record.subtitle}',
+          contextText,
           _selectedInstrument,
         );
+        final eraScale = _matchEraScale(contextText, _selectedScale);
+        if (eraScale != _selectedScale && _notes.isNotEmpty) {
+          _selectedScale = eraScale;
+          _notes = _sonification.remapNotesForScale(_notes, eraScale);
+        }
       }
     });
   }
@@ -158,7 +164,11 @@ class _ScannerScreenState extends State<ScannerScreen> {
     );
     setState(() {
       _imagePath = null;
-      _notes = demoNotes;
+      _notes = _sonification.remapNotesForScale(
+        demoNotes,
+        PentatonicScale.renaissanceDorian,
+      );
+      _selectedScale = PentatonicScale.renaissanceDorian;
       _selectedInstrument = ArtifactInstrument.lute;
       _editorial = demoEditorial;
       _activeStep = 0;
@@ -220,14 +230,43 @@ class _ScannerScreenState extends State<ScannerScreen> {
     return fallback;
   }
 
-  void _changeScale(PentatonicScale newScale) {
-    if (_selectedScale == newScale) return;
-    setState(() {
-      _selectedScale = newScale;
-      if (_notes.isNotEmpty) {
-        _notes = _sonification.remapNotesForScale(_notes, newScale);
-      }
-    });
+  PentatonicScale _matchEraScale(
+    String contextText,
+    PentatonicScale fallback,
+  ) {
+    final lower = contextText.toLowerCase();
+    if (lower.contains('mona lisa') ||
+        lower.contains('leonardo') ||
+        lower.contains('renaissance') ||
+        lower.contains('baroque') ||
+        lower.contains('florence')) {
+      return PentatonicScale.renaissanceDorian;
+    }
+    if (lower.contains('japan') ||
+        lower.contains('edo') ||
+        lower.contains('samurai') ||
+        lower.contains('china') ||
+        lower.contains('ming') ||
+        lower.contains('terracotta')) {
+      return PentatonicScale.japaneseHirajoshi;
+    }
+    if (lower.contains('majapahit') ||
+        lower.contains('java') ||
+        lower.contains('indonesia') ||
+        lower.contains('borobudur')) {
+      return PentatonicScale.nusantaraPelog;
+    }
+    if (lower.contains('rome') ||
+        lower.contains('roman') ||
+        lower.contains('greece') ||
+        lower.contains('greek') ||
+        lower.contains('egypt') ||
+        lower.contains('persia') ||
+        lower.contains('ottoman') ||
+        lower.contains('taj mahal')) {
+      return PentatonicScale.ancientHijaz;
+    }
+    return fallback;
   }
 
   Future<void> _changeInstrument(ArtifactInstrument instrument) async {
@@ -491,7 +530,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
           historyRecord: _historyRecord,
           isLoadingHistory: _isLoadingHistory,
           onTogglePlay: _togglePlayStop,
-          onChangeScale: _changeScale,
           onChangeInstrument: _changeInstrument,
           onSave: _openSaveDialog,
           onPickCamera: () => _pickImage(ImageSource.camera),

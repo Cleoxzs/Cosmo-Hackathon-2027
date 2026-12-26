@@ -239,7 +239,26 @@ class SonificationService {
     List<_ColumnStat> stats,
     PentatonicScale scale,
   ) {
-    return stats.map((s) => _mapSingleStat(s, scale)).toList();
+    final total = stats.length;
+    return List<ArtifactNote>.generate(total, (index) {
+      final base = _mapSingleStat(stats[index], scale);
+      // MAESTRO-inspired phrase breathing: gentle arch swell in the middle
+      // and a calm tonic resolution on the final step.
+      final phrasePos = total > 1 ? index / (total - 1) : 0.5;
+      final archBoost = (sin(phrasePos * pi) * 14).round();
+      final shapedVel = (base.velocity + archBoost).clamp(48, 108);
+
+      final isFinalCadence = index == total - 1;
+      final resolvedMidi = isFinalCadence ? scale.notes.first : base.midiNote;
+
+      return ArtifactNote(
+        midiNote: resolvedMidi,
+        chordNote: base.chordNote,
+        velocity: shapedVel,
+        dominantColor: base.dominantColor,
+        brightness: base.brightness,
+      );
+    });
   }
 
   ArtifactNote _mapSingleStat(_ColumnStat stat, PentatonicScale scale) {
